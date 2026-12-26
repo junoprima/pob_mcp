@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "pob": {
+      "command": "node",
+      "args": [
+        "D:/Relax/Coding/pob_mcp/vendor/pob-verdict/src/server.mjs"
+      ],
+      "env": {
+        "POB_MCP_POB_DIR": "D:/Relax/Coding/pob_mcp/pob2",
+        "POB_MCP_BUILDS_DIR": "D:/Relax/Coding/pob_mcp/builds",
+        "POB_MCP_DATA_DIR": "D:/Relax/Coding/pob_mcp/.data"
+      }
+    },
+    "poe2db": {
+      "command": "node",
+      "args": [
+        "D:/Relax/Coding/pob_mcp/poe2db/server.mjs"
+      ]
+    }
+  }
+}

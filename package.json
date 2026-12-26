@@ -1,0 +1,13 @@
+{
+  "name": "pob-agent",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test poe2db/ report/" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "highs": "1.16.0",
+    "koffi": "3.5.0",
+    "zod": "4.6.7"
+  }
+}

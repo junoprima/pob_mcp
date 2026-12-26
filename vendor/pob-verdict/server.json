@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Swih/pob-verdict",
+  "title": "PoB Verdict",
+  "description": "Min-max Path of Exile 2 builds with your own Path of Building: every number comes from PoB",
+  "repository": {
+    "url": "https://github.com/Swih/pob-verdict",
+    "source": "github"
+  },
+  "version": "0.34.0",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/Swih/pob-verdict/releases/download/v0.34.0/pob-verdict-0.34.0.mcpb",
+      "fileSha256": "300a0b0495a25190274c2b054b228b4ffe996e9838c59a00381b1ebfc23d5007",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

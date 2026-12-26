@@ -1,0 +1,16 @@
+[mcp_servers.pob]
+command = "node"
+args = ["D:/Relax/Coding/pob_mcp/vendor/pob-verdict/src/server.mjs"]
+startup_timeout_sec = 120
+tool_timeout_sec = 300
+disabled_tools = ["pob_update"]
+
+[mcp_servers.pob.env]
+POB_MCP_POB_DIR = "D:/Relax/Coding/pob_mcp/pob2"
+POB_MCP_BUILDS_DIR = "D:/Relax/Coding/pob_mcp/builds"
+POB_MCP_DATA_DIR = "D:/Relax/Coding/pob_mcp/.data"
+
+[mcp_servers.poe2db]
+command = "node"
+args = ["D:/Relax/Coding/pob_mcp/poe2db/server.mjs"]
+tool_timeout_sec = 60
