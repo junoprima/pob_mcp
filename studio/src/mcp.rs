@@ -2,6 +2,7 @@
 use crate::App;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Instant;
 
 const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
@@ -26,14 +27,23 @@ fn tools() -> Value {
         tool("studio_apply_plan", false, "Applies the plan now shown on the page.", json!({}), json!([])),
         tool("studio_main_skill", false, "Chooses the skill group whose damage is computed (1-based, order of studio_state skills).", json!({"group": {"type": "integer"}}), json!(["group"])),
         tool("studio_suggest_gems", true, "Every support that fits a skill group, ranked by that skill's DPS in PoB, and what each support now in it is worth. Read the text: PoB counts effects that may need a kill, Rage or an enemy state.", json!({"group": {"type": "integer"}, "replace": {"type": "integer", "description": "Index of the support to replace; without it, one is added"}}), json!([])),
-        tool("studio_gem", false, "One change to a skill group: add a support by name (with index: in place of that gem), remove the gem at index (the only skill gem of a group takes the group with it), or set its level, quality or enabled. Without group: add is a new skill.", json!({"group": {"type": "integer"}, "index": {"type": "integer"}, "add": {"type": "string"}, "remove": {"type": "boolean"}, "level": {"type": "integer"}, "quality": {"type": "integer"}, "enabled": {"type": "boolean"}, "main": {"type": "boolean", "description": "Make the new skill the main one"}}), json!([])),
-        tool("studio_try_item", true, "Computes an item (text copied in game, or PoB item text) in every slot it fits.", json!({"text": {"type": "string"}, "slot": {"type": "string"}}), json!(["text"])),
-        tool("studio_equip_item", false, "Equips an item from its text; without slot, in an empty ring, charm, flask or jewel slot if there is one, else the first that fits. 'equipped' is the slot used.", json!({"text": {"type": "string"}, "slot": {"type": "string"}}), json!(["text"])),
+        tool("studio_gem", false, "One change to a skill group: add a support by name (with index: in place of that gem), remove the gem at index (the only skill gem of a group takes the group with it), or set its level, quality or enabled. Without group: add is a new skill.", json!({"group": {"type": "integer"}, "index": {"type": "integer"}, "add": {"type": "string"}, "remove": {"type": "boolean"}, "level": {"type": "integer"}, "quality": {"type": "integer"}, "enabled": {"type": "boolean"}, "weapon_set": {"type": "integer", "description": "The weapon set this group is used with: 1, 2, 3, or 0 for all"}, "main": {"type": "boolean", "description": "Make the new skill the main one"}}), json!([])),
+        tool("studio_try_item", true, "Computes an item in every slot it fits: text copied in game, or the name of a unique.", json!({"text": {"type": "string"}, "unique": {"type": "string"}, "slot": {"type": "string"}}), json!([])),
+        tool("studio_equip_item", false, "Equips an item from its text, or a unique by name (middle rolls); without slot, in an empty ring, charm, flask or jewel slot if there is one, else the first that fits. 'equipped' is the slot used.", json!({"text": {"type": "string"}, "unique": {"type": "string"}, "slot": {"type": "string"}}), json!([])),
+        tool("studio_remove_item", false, "Takes the item out of a slot.", json!({"slot": {"type": "string"}}), json!(["slot"])),
+        tool("studio_uniques", true, "Unique items that fit a slot, ranked by what each does to this build in PoB. A row with 'worse' breaks a defence or requirement. level = level needed.", json!({"slot": {"type": "string"}, "query": {"type": "string", "description": "Name or stat text"}, "goal": {"enum": ["dps", "ehp"]}}), json!(["slot"])),
+        tool("studio_item_set", false, "Sets of gear in one build, to compare them: open one (id), copy the open one into a new set (copy), rename (name, with id), or delete one (remove).", json!({"id": {"type": "integer"}, "copy": {"type": "boolean"}, "name": {"type": "string"}, "remove": {"type": "integer"}}), json!([])),
+        tool("studio_weapon_set", false, "Holds weapon set 1 or 2 (3 with a passive that grants it). A skill its weapons cannot use stays on the other set: see skill_weapon_set.", json!({"set": {"type": "integer"}}), json!(["set"])),
         tool("studio_level", false, "Sets the character's level.", json!({"level": {"type": "integer"}}), json!(["level"])),
         tool("studio_save", false, "Saves the build in builds/ under a new name; never overwrites.", json!({"name": {"type": "string"}}), json!(["name"])),
         tool("studio_undo", false, "Takes back the last change.", json!({}), json!([])),
         tool("studio_export", true, "The Path of Building code of the build.", json!({}), json!([])),
     ])
+}
+
+/// Tools that leave the build as it is; a plan only waits on the page.
+fn reads(name: &str) -> bool {
+    name == "studio_plan" || name == "studio_save" || tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name && t["annotations"]["readOnlyHint"] == true))
 }
 
 /// Arguments against the tool's own schema: PoB's Lua would take a wrong type half-way into a change.
@@ -70,25 +80,32 @@ pub fn check(name: &str, args: &Value) -> Result<(), String> {
 }
 
 /// Answers one JSON-RPC message; None for notifications.
-pub async fn handle(app: &Arc<App>, msg: Value) -> Option<Value> {
+/// `client` is the name the program gave when it connected.
+pub async fn handle(app: &Arc<App>, msg: Value, client: &str) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let params = &msg["params"];
     let result = match msg["method"].as_str().unwrap_or("") {
-        "initialize" => json!({
+        "initialize" => {
+            app.agents.connected(client);
+            json!({
             "protocolVersion": VERSIONS.iter().find(|v| params["protocolVersion"] == **v).unwrap_or(&VERSIONS[0]),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "studio", "version": env!("CARGO_PKG_VERSION")},
             "instructions": HELP,
-        }),
+            })
+        }
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or("");
             let known = tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name));
+            let started = Instant::now();
             let out = match name.strip_prefix("studio_") {
+                Some(_) if known && !app.agents.may(reads(name)) => Err("The player has turned off changes by agents on the studio page (เชื่อมต่อ AI). Reading and planning still work.".into()),
                 Some(f) if known => app.call(f, params["arguments"].clone()).await,
                 _ => Err(format!("Unknown tool {name}")),
             };
+            app.agents.note(client, name, started.elapsed(), out.as_ref().err());
             let (text, failed) = match out {
                 Ok(mut v) => {
                     if name == "studio_export" {

@@ -6,7 +6,7 @@
 <header id="who" class="glass">
   <img id="face" alt=""><div><h1 id="title">PoE2 Studio</h1><p id="sub"></p>
   <div id="pts" role="img"><i></i></div></div>
-  <button id="openBtn">เปิดบิลด์</button>
+  <button id="openBtn">เปิดบิลด์</button><button id="aiBtn"><i id="aiDot"></i>เชื่อมต่อ AI</button>
 </header>
 
 <form id="find" class="glass" role="search"><input id="q" type="search" placeholder="ค้นหาโหนด เช่น attack speed" aria-label="ค้นหาโหนด" autocomplete="off"><output id="count"></output><kbd>/</kbd></form>
@@ -28,7 +28,10 @@
   <section id="plan" data-tab="tree" hidden></section>
   <section id="gems" data-tab="gems"><div id="groups"></div>
     <form id="newSkill" class="pair"><input id="skillName" list="skills" placeholder="เพิ่มสกิล เช่น Spark" aria-label="ชื่อสกิลที่จะเพิ่ม"><button>เพิ่ม</button></form><datalist id="skills"></datalist></section>
-  <section id="items" data-tab="items"><h2>ลองไอเทมก่อนใส่</h2><textarea id="itemText" aria-label="ข้อความไอเทม" placeholder="ในเกมภาษาอังกฤษ ชี้ไอเทมแล้วกด Ctrl+C นำมาวางตรงนี้"></textarea><div id="itemResult"></div><div id="slots"></div></section>
+  <section id="items" data-tab="items">
+    <div id="itemSets" role="group" aria-label="เซ็ตของ"></div>
+    <div id="doll"></div><div id="bits"></div><p id="wsNote" hidden></p>
+    <h2>ลองไอเทมก่อนใส่</h2><textarea id="itemText" aria-label="ข้อความไอเทม" placeholder="ในเกมภาษาอังกฤษ ชี้ไอเทมแล้วกด Ctrl+C นำมาวางตรงนี้"></textarea><div id="itemResult"></div></section>
 </aside>
 
 <nav id="tools" class="glass">
@@ -45,5 +48,15 @@
   <div class="line fresh"><h3 id="classTitle">หรือเริ่มจากบิลด์เปล่า</h3><label>เลเวล <input id="level" type="number" min="1" max="100" value="90"></label></div><div id="classes"></div>
 </dialog>
 <dialog id="suggest"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="suggestTitle"></h2><p id="suggestSub"></p><div id="suggestList"></div></dialog>
+<dialog id="slotBox"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="slotTitle"></h2><div id="slotNow"></div>
+  <div class="pair wide"><input id="uq" type="search" placeholder="ค้นหา Unique ด้วยชื่อหรือ mod เช่น maximum Life" aria-label="ค้นหา Unique" autocomplete="off"><div class="seg small" id="uSort" role="radiogroup" aria-label="เรียงตาม"><button data-v="dps">ดาเมจ</button><button data-v="ehp">ความอึด</button></div></div>
+  <p id="uNote"></p><div id="uList"></div></dialog>
+<dialog id="ai"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>เชื่อมต่อ AI</h2>
+  <p>ต่อ Claude หรือ Codex เข้ากับหน้านี้ แล้วพิมพ์สั่งในแชทของโปรแกรมนั้น ผลจะขึ้นบนผังทันที</p>
+  <div id="aiState"></div>
+  <label class="switch"><input id="aiEdits" type="checkbox"><span><b>ให้ AI แก้บิลด์ได้</b><small>ปิดไว้ AI จะอ่านและเสนอแผนได้ แต่เปลี่ยนบิลด์ไม่ได้</small></span></label>
+  <h3>วิธีต่อ</h3><div id="aiHow"></div>
+  <h3>ลองพิมพ์ในแชท</h3><div id="aiTry"></div>
+  <h3>AI ทำอะไรไปบ้าง</h3><div id="aiLog"></div></dialog>
 <dialog id="saveBox"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>เซฟบิลด์</h2><p>เก็บในโฟลเดอร์ builds เปิดด้วย PoB ได้ ชื่อซ้ำจะเติมเลขให้ ไม่ทับของเดิม</p><form id="saveForm" class="pair"><input id="saveName" aria-label="ชื่อบิลด์" maxlength="80"><button class="main">เซฟ</button></form></dialog>
 <script src="/app.js"></script></body></html>

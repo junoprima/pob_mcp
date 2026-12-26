@@ -1,6 +1,8 @@
+mod agents;
 mod art;
 mod engine;
 mod mcp;
+mod pictures;
 mod store;
 
 use axum::body::Bytes;
@@ -33,6 +35,8 @@ struct App {
     turn: Mutex<()>,
     trees: PathBuf,
     store: store::Store,
+    agents: agents::Agents,
+    pictures: pictures::Pictures,
 }
 
 impl App {
@@ -45,9 +49,18 @@ impl App {
     }
 
     async fn run(&self, name: &str, args: Value) -> Result<Value, String> {
+        // Also answered while a plan is being searched
+        match name {
+            "agents" => return Ok(self.agents.view()),
+            "allow_agents" => {
+                self.agents.allow(args["edits"].as_bool().ok_or("edits is true or false")?)?;
+                return Ok(self.agents.view());
+            }
+            _ => {}
+        }
         let _turn = self.turn.lock().await;
         match name {
-            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" => self.engine.call(name, args).await,
+            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "uniques" | "item_tip" => self.engine.call(name, args).await,
             "plan" => {
                 let plan = self.engine.call(name, args).await?;
                 self.view.send_modify(|v| {
@@ -70,7 +83,7 @@ impl App {
                 }
                 self.change("change", json!({"add": plan["add"], "remove": plan["remove"], "attribute": plan["attribute"]})).await
             }
-            "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "remove_item" | "level" => self.change(name, args).await,
+            "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "remove_item" | "item_set" | "weapon_set" | "level" => self.change(name, args).await,
             "builds" => Ok(self.store.list()),
             "open_saved" => {
                 let name = args["name"].as_str().unwrap_or("");
@@ -155,14 +168,27 @@ async fn art_file(State(app): Shared, UrlPath((tree, file, layer, mip)): UrlPath
     }
 }
 
-async fn mcp_post(State(app): Shared, body: Bytes) -> Response {
+async fn item_picture(State(app): Shared, UrlPath(name): UrlPath<String>) -> Response {
+    match app.pictures.get(&name).await {
+        Some(webp) => ([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "max-age=604800")], webp).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn mcp_post(State(app): Shared, headers: HeaderMap, body: Bytes) -> Response {
     let refuse = |code: i32, message: &str| (StatusCode::BAD_REQUEST, Json(json!({"jsonrpc": "2.0", "id": null, "error": {"code": code, "message": message}}))).into_response();
     let Ok(msg) = serde_json::from_slice::<Value>(&body) else { return refuse(-32700, "Parse error") };
     if !msg.is_object() {
         return refuse(-32600, "Send one JSON-RPC message at a time");
     }
-    match mcp::handle(&app, msg).await {
-        Some(v) => Json(v).into_response(),
+    // The session id only carries the program's name, to show on the page who did what
+    let fresh = (msg["method"] == "initialize").then(|| agents::session_for(msg["params"]["clientInfo"]["name"].as_str().unwrap_or("")));
+    let session = fresh.as_deref().or_else(|| headers.get("mcp-session-id")?.to_str().ok()).unwrap_or("");
+    match mcp::handle(&app, msg, agents::client_of(session)).await {
+        Some(v) => match &fresh {
+            Some(id) => ([("mcp-session-id", id.as_str())], Json(v)).into_response(),
+            None => Json(v).into_response(),
+        },
         None => StatusCode::ACCEPTED.into_response(),
     }
 }
@@ -180,7 +206,8 @@ async fn main() -> Result<(), String> {
     let engine = Engine::start(&pob, &root.join("pob-shim"))?;
     // Counts from the clock, so a page left open over a restart sees that its number is old
     let rev = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_millis() as u64);
-    let app = Arc::new(App { engine, view: watch::Sender::new(View { rev, ..View::default() }), turn: Mutex::new(()), trees, store: store::Store::new(&root.join("..")) });
+    let store = store::Store::new(&root.join(".."));
+    let app = Arc::new(App { agents: agents::Agents::new(store.settings()), pictures: pictures::Pictures::new(store.pictures()), engine, view: watch::Sender::new(View { rev, ..View::default() }), turn: Mutex::new(()), trees, store });
     let pob = app.engine.call("version", Value::Null).await?;
     let last = app.store.session();
     let opened = !last.is_null() && app.change("load", last).await.is_ok();
@@ -195,6 +222,7 @@ async fn main() -> Result<(), String> {
         .route("/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css")], include_str!("../web/style.css")) }))
         .route("/art/{tree}", get(art_index))
         .route("/art/{tree}/{file}/{layer}/{mip}", get(art_file))
+        .route("/item/{name}", get(item_picture))
         .route("/api/view", get(view))
         .route("/api/{name}", post(api))
         .route("/mcp", post(mcp_post))

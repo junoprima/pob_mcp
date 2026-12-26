@@ -12,6 +12,7 @@ png = "0.18"
 ruzstd = "0.8"
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+ureq = { version = "3", default-features = false, features = ["native-tls", "platform-verifier"] }
 
 [profile.dev]
 debug = "line-tables-only"

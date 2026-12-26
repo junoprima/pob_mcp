@@ -19,6 +19,16 @@ impl Store {
         self.session.with_file_name("studio-art")
     }
 
+    /// Where item pictures are kept.
+    pub fn pictures(&self) -> PathBuf {
+        self.session.with_file_name("studio-items")
+    }
+
+    /// The page's own settings.
+    pub fn settings(&self) -> PathBuf {
+        self.session.with_file_name("studio-settings.json")
+    }
+
     pub fn session(&self) -> Value {
         fs::read(&self.session).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }

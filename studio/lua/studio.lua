@@ -1,7 +1,7 @@
 -- Our bridge into Path of Building. Studio_call(name, json) is the only entry; it returns JSON and never throws.
 -- Every number comes from PoB's own calculation.
 local json = require("dkjson")
-local M, undo = {}, {}
+local M, undo, mainOf = {}, {}, {}
 local name
 
 local STATS = { "CombinedDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "FireResist", "ColdResist",
@@ -71,6 +71,7 @@ end
 -- Opens another build; a failure puts the last one back
 local function replace(f)
 	local before = name and snapshot()
+	mainOf = {}
 	local ok, err = pcall(f)
 	if not ok then
 		if before then open(before) else name = nil; newBuild() end
@@ -124,7 +125,8 @@ function M.state()
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
 		tree = spec.treeVersion, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts,
 		points = { used = used, ascendancy = asc, at_level = build.characterLevel - 1 + build.maxWeaponSets }, skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
-		groups = M.describe.groups(), items = M.describe.items(),
+		groups = M.describe.groups(), items = M.describe.items(), item_sets = M.describe.sets(),
+		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = build.itemsTab:GetWeaponSetCount(build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB),
 	}
 end
 
@@ -452,7 +454,8 @@ local function describeGroups()
 			local ge = effect(gem) or {}
 			gems[k] = { name = gemName(gem), level = gem.level, quality = gem.quality, enabled = gem.enabled ~= false, support = ge.support or false, color = ge.color, text = type(ge.description) == "string" and clean(ge.description) or nil }
 		end
-		out[i] = { label = clean(g.displayLabel or g.label), enabled = g.enabled ~= false, source = g.source and true or nil, gems = gems }
+		out[i] = { label = clean(g.displayLabel or g.label), enabled = g.enabled ~= false, source = g.source and true or nil, gems = gems, sets = array({}) }
+		for set = 1, build.itemsTab:GetWeaponSetCount(build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB) do if g["set" .. set] ~= false then table.insert(out[i].sets, set) end end
 	end
 	return out
 end
@@ -481,6 +484,15 @@ function M.gem(a)
 		end
 		local g = group(a.group)
 		if g.source and (a.add or a.remove) then fail("An item grants this skill: its group cannot be changed") end
+		if a.weapon_set then
+			if a.weapon_set < 0 or a.weapon_set > 3 then fail("weapon_set is 1, 2 or 3, or 0 for every set") end
+			for set = 1, 3 do g["set" .. set] = a.weapon_set == 0 or a.weapon_set == set end
+			build.skillsTab:ProcessSocketGroup(g)
+			recalc()
+			-- PoB takes a set away again when its weapons cannot use the skill
+			if a.weapon_set > 0 and g["set" .. a.weapon_set] == false or build.skillsTab:GetSocketGroupWeaponSet(g) ~= a.weapon_set and a.weapon_set > 0 then fail("This skill cannot be used with the weapons of set " .. a.weapon_set) end
+			return
+		end
 		local gem = a.index and (g.gemList[a.index] or fail("There is no gem " .. a.index .. " in this group"))
 		if a.add then
 			if not gem and supports(g) >= MAX_SUPPORTS then fail("This skill already has " .. MAX_SUPPORTS .. " supports: replace one") end
@@ -596,12 +608,28 @@ local function describeItems()
 	local out = array({})
 	for _, s in ipairs(slots()) do
 		local item = s.selItemId and build.itemsTab.items[s.selItemId]
-		out[#out + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, name = item and clean(item.title or item.name) or nil, base = item and item.baseName or nil, rarity = item and item.rarity or nil, lines = item and itemLines(item) or nil }
+		out[#out + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, name = item and clean(item.title or item.name) or nil, base = item and item.baseName or nil, type = item and item.type or nil, rarity = item and item.rarity or nil, lines = item and itemLines(item) or nil }
 	end
 	return out
 end
-local function readItem(text)
-	text = tostring(text or ""):gsub("\r", "")
+local function describeSets()
+	local out, tab = array({}), build.itemsTab
+	for i, id in ipairs(tab.itemSetOrderList) do out[i] = { id = id, name = clean(tab.itemSets[id].title or "Default"), active = id == tab.activeItemSetId } end
+	return out
+end
+-- PoB reads its unique items a few at a time, one part per drawn frame
+local function uniqueList()
+	for _ = 1, 2000 do if not main.uniqueDB.loading then break end runCallback("OnFrame") end
+	return main.uniqueDB.list
+end
+local function readItem(a)
+	local text = tostring(a.text or ""):gsub("\r", "")
+	if a.unique then
+		local found
+		for key, u in pairs(uniqueList()) do if key:lower() == a.unique:lower() or (u.title or ""):lower() == a.unique:lower() then found = u end end
+		if not found then fail("There is no unique item named " .. a.unique) end
+		text = found:BuildRaw()
+	end
 	local ok, item = pcall(function() return new("Item"):Item(text) end)
 	if not ok or not item or not item.base then fail("PoB cannot read this item. Copy it in game with Ctrl+C, in English") end
 	item:BuildModList()
@@ -618,7 +646,7 @@ end
 
 function M.try_item(a)
 	need()
-	local item, base = readItem(a.text), pick(build.calcsTab.mainOutput)
+	local item, base = readItem(a), pick(build.calcsTab.mainOutput)
 	local calc, rows = build.calcsTab:GetMiscCalculator(), array({})
 	for _, s in ipairs(fits(item, a.slot)) do
 		local old, after = build.itemsTab.items[s.selItemId or 0], pick(calc({ repSlotName = s.slotName, repItem = item }))
@@ -630,7 +658,7 @@ end
 function M.equip_item(a)
 	local at
 	local state = change(function()
-		local item = readItem(a.text)
+		local item = readItem(a)
 		local open = fits(item, a.slot)
 		local s = open[1]
 		-- An empty one first, but never a lone weapon in the other hand
@@ -649,10 +677,108 @@ function M.remove_item(a)
 		fail("There is no slot " .. tostring(a.slot))
 	end)
 end
+-- Another set of gear in the same build: a set to open, a copy of the one now open, a new name, or a set to delete
+-- Skills granted by gear come and go with it, so each set remembers which skill was the main one
+function M.item_set(a)
+	return change(function()
+		local tab = build.itemsTab
+		local function label(i) local g = build.skillsTab.socketGroupList[i] return g and clean(g.displayLabel or g.label) end
+		local function open(id)
+			mainOf[tab.activeItemSetId] = label(build.mainSocketGroup)
+			tab:SetActiveItemSet(id)
+			recalc()
+			local want = mainOf[id]
+			if want and label(build.mainSocketGroup) ~= want then
+				for i in ipairs(build.skillsTab.socketGroupList) do if label(i) == want then build.mainSocketGroup = i; break end end
+			end
+		end
+		local function at(id) for i, other in ipairs(tab.itemSetOrderList) do if other == id then return i end end fail("There is no item set " .. tostring(id)) end
+		if a.copy then
+			local from = tab.activeItemSet
+			local set = tab:NewItemSet(nil, a.name or "Set " .. (#tab.itemSetOrderList + 1))
+			for k, v in pairs(from) do if k ~= "id" and k ~= "title" then set[k] = type(v) == "table" and copyTable(v) or v end end
+			open(set.id)
+		elseif a.remove then
+			if #tab.itemSetOrderList < 2 then fail("The last item set cannot be deleted") end
+			local i = at(a.remove)
+			if a.remove == tab.activeItemSetId then open(tab.itemSetOrderList[i == 1 and 2 or i - 1]) end
+			mainOf[a.remove] = nil
+			tab:DeleteItemSet(a.remove, i)
+		elseif a.name then
+			local id = a.id or tab.activeItemSetId
+			at(id)
+			tab:RenameItemSet(id, a.name)
+		elseif a.id then at(a.id); open(a.id)
+		else fail("Give id to open a set, or copy, name or remove") end
+	end)
+end
+-- The weapon set held (I, II, or III with a passive that grants it), as with the swap key in game
+function M.weapon_set(a)
+	return change(function()
+		local count = build.itemsTab:GetWeaponSetCount(build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB)
+		if a.set < 1 or a.set > count then fail("This character has " .. count .. " weapon sets") end
+		build.itemsTab.activeItemSet.weaponSet = a.set
+	end)
+end
+-- PoB's own tooltip, colour codes included, and what the build is without the item
+function M.item_tip(a)
+	need()
+	local item, slot
+	if a.unique then item = readItem(a)
+	else
+		for _, s in ipairs(slots()) do if s.slotName == a.slot then slot = s end end
+		item = slot and build.itemsTab.items[slot.selItemId or 0] or fail("There is no item in " .. tostring(a.slot))
+	end
+	local tab, tip = build.itemsTab, new("Tooltip"):Tooltip()
+	local diff, flavour = tab.showStatDifferences, main.showFlavourText
+	tab.showStatDifferences, main.showFlavourText = false, true
+	local ok, err = pcall(tab.AddItemTooltip, tab, tip, item, slot, false, 600)
+	tab.showStatDifferences, main.showFlavourText = diff, flavour
+	if not ok then error(err, 0) end
+	local lines = array({})
+	for _, l in ipairs(tip.lines) do
+		if not l.text then if #lines > 0 and lines[#lines] ~= "" then lines[#lines + 1] = "" end
+		elseif not l.text:find("Tip: ", 1, true) then lines[#lines + 1] = l.text end
+	end
+	while lines[#lines] == "" do lines[#lines] = nil end
+	local res = { lines = lines, rarity = item.rarity }
+	if slot then
+		local calc = build.calcsTab:GetMiscCalculator()
+		res.now, res.without = pick(build.calcsTab.mainOutput), pick(calc({ repSlotName = slot.slotName }))
+	end
+	return res
+end
+-- Every unique that fits a slot, by what it does to this build; rolls are the middle of their range
+function M.uniques(a)
+	need()
+	local slot
+	for _, s in ipairs(slots()) do if s.slotName == a.slot then slot = s end end
+	if not slot then fail("There is no slot " .. tostring(a.slot)) end
+	local calc, base, rows, q = build.calcsTab:GetMiscCalculator(), pick(build.calcsTab.mainOutput), array({}), (a.query or ""):lower()
+	for key, u in pairs(uniqueList()) do
+		if not u.unreleased and build.itemsTab:IsItemValidForSlot(u, slot.slotName) and (key:lower():find(q, 1, true) or clean(table.concat(itemLines(u), "\n")):lower():find(q, 1, true)) then
+			local fine, out = pcall(calc, { repSlotName = slot.slotName, repItem = u })
+			if fine then
+				local p = pick(out)
+				rows[#rows + 1] = { unique = key, name = clean(u.title or u.name), base = u.baseName, type = u.type, level = u.requirements and u.requirements.level or 0, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base) }
+			end
+		end
+	end
+	local by = a.goal == "ehp" and "ehp" or "dps"
+	local second = by == "ehp" and "dps" or "ehp"
+	table.sort(rows, function(x, y)
+		if x[by] ~= y[by] then return x[by] > y[by] end
+		if x[second] ~= y[second] then return x[second] > y[second] end
+		return x.unique < y.unique
+	end)
+	local total = #rows
+	for i = total, 61, -1 do rows[i] = nil end
+	return { slot = a.slot, dps = base.CombinedDPS or 0, ehp = base.TotalEHP or 0, total = total, results = rows }
+end
 function M.level(a)
 	return change(function() build.characterLevel = math.max(1, math.min(100, math.floor(tonumber(a.level) or 1))); build.characterLevelAutoMode = false end)
 end
-M.describe = { groups = describeGroups, items = describeItems }
+M.describe = { groups = describeGroups, items = describeItems, sets = describeSets }
 
 function M.version() return { pob = launch.versionNumber } end
 
