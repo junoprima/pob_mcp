@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 
 pub struct Store {
     builds: PathBuf,
+    reports: PathBuf,
     session: PathBuf,
 }
 
 impl Store {
     pub fn new(project: &Path) -> Self {
-        Store { builds: project.join("builds"), session: project.join(".data").join("studio-session.json") }
+        Store { builds: project.join("builds"), reports: project.join("reports"), session: project.join(".data").join("studio-session.json") }
     }
 
     /// Where decoded artwork is kept.
@@ -69,6 +70,27 @@ impl Store {
         json!(found.into_iter().map(|(_, name)| name).collect::<Vec<_>>())
     }
 
+    /// Reports the agents wrote, newest first: what each says at the top, and when it was made.
+    pub fn reports(&self) -> Value {
+        let mut found: Vec<_> = fs::read_dir(&self.reports)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|f| f.path().extension().is_some_and(|e| e == "html"))
+            .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
+            .collect();
+        found.sort_by(|a, b| b.cmp(a));
+        json!(found.into_iter().filter_map(|(at, page)| {
+            let plan: Value = fs::read(page.with_extension("json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            let secs = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs());
+            Some(json!({"name": page.file_stem()?.to_str()?, "at": secs, "title": plan["title"], "subtitle": plan["subtitle"], "verdict": plan["verdict"], "stats": plan["stats"]}))
+        }).collect::<Vec<_>>())
+    }
+
+    pub fn report(&self, name: &str) -> Option<Vec<u8>> {
+        (clean(name) == name).then(|| fs::read(self.reports.join(format!("{name}.html"))).ok())?
+    }
+
     pub fn read(&self, name: &str) -> Result<String, String> {
         if clean(name) != name {
             return Err("This is not the name of a saved build".into());
@@ -117,6 +139,14 @@ mod tests {
         store.set_session_aside();
         assert!(store.session().is_null());
         assert_eq!(fs::read_dir(dir.join(".data")).unwrap().count(), 1);
+        assert_eq!(store.reports(), json!([]));
+        fs::create_dir_all(dir.join("reports")).unwrap();
+        fs::write(dir.join("reports/one.html"), "page").unwrap();
+        fs::write(dir.join("reports/one.json"), r#"{"title":"One"}"#).unwrap();
+        fs::write(dir.join("reports/half.json"), "{}").unwrap();
+        let list = store.reports();
+        assert_eq!((list.as_array().unwrap().len(), &list[0]["name"], &list[0]["title"]), (1, &json!("one"), &json!("One")));
+        assert!(store.report("one").is_some() && store.report("../reports/one").is_none() && store.report("two").is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -264,6 +264,51 @@ local function broken(o, base)
 	end
 	return bad
 end
+-- An old passive tree taken to the newest one, as PoB's "Copy + Convert" does: the old tree stays in the build's list
+local function convert()
+	local old, was = build.spec, {}
+	if old.treeVersion == latestTreeVersion then fail("The passive tree is already the newest one this PoB knows") end
+	local function text(n) return clean(table.concat(n.sd or {}, " / ")) end
+	for id, n in pairs(old.allocNodes) do
+		if n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then was[id] = { name = n.dn, big = n.isNotable or n.isKeystone or n.type == "Socket", ascendancy = n.ascendancyName, text = text(n) } end
+	end
+	local used, asc = old:CountAllocNodes()
+	local r = { from = old.treeVersion, to = latestTreeVersion, before = pick(build.calcsTab.mainOutput), kept = 0, lost = array({}), lost_small = 0, changed = array({}) }
+	build.treeTab:ConvertToVersion(latestTreeVersion, false, false)
+	recalc()
+	for id, o in pairs(was) do
+		local n = build.spec.allocNodes[id]
+		if n then
+			r.kept = r.kept + 1
+			if o.big and text(n) ~= o.text then r.changed[#r.changed + 1] = { name = n.dn, was = o.text, now = text(n) } end
+		elseif o.big then r.lost[#r.lost + 1] = { name = o.name, ascendancy = o.ascendancy, text = o.text }
+		else r.lost_small = r.lost_small + 1 end
+	end
+	local function byName(x, y) return x.name < y.name end
+	table.sort(r.lost, byName); table.sort(r.changed, byName)
+	local left, ascLeft = build.spec:CountAllocNodes()
+	r.points_freed, r.ascendancy_points_freed = math.max(0, used - left), math.max(0, asc - ascLeft)
+	r.after = pick(build.calcsTab.mainOutput)
+	r.worse = broken(r.after, r.before)
+	return r
+end
+function M.convert_tree()
+	local r
+	local s = change(function() r = convert() end)
+	s.converted = r
+	return s
+end
+-- What converting would do, with the build put back
+function M.try_convert_tree()
+	need()
+	if build.spec.treeVersion == latestTreeVersion then return convert() end
+	local now = snapshot()
+	local ok, r = pcall(convert)
+	open(now)
+	if not ok then error(r, 0) end
+	return r
+end
+
 
 -- A plan for the points: first the best path per point, then many rounds of taking a few points back and spending them
 -- again, keeping what is better, until the time is up. Changes nothing: the caller applies add and remove.

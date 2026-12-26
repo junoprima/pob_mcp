@@ -243,7 +243,7 @@ function show(old) {
   if (!calm) { let t = now; const waves = order(fresh, before), gap = Math.min(110, 1600 / Math.max(1, waves.length)); for (const w of waves) { for (const i of w) born.set(i, t); t += gap; } for (const i of lost) gone.set(i, now); }
   $("title").textContent = S.name; const p = S.points, asc = S.ascendancy && S.ascendancy !== "None" ? S.ascendancy : "";
   $("sub").textContent = `${asc || S.class} เลเวล ${S.level} · ${p.used}/${p.at_level} แต้ม · asc ${p.ascendancy}/8${p.used > p.at_level ? " · แต้มเกินเลเวล" : ""}`; $("sub").classList.toggle("down", p.used > p.at_level);
-  const dot = (v) => v.replace("_", "."), aged = S.tree !== S.latest_tree; $("data").textContent = `Tree ${dot(S.tree)} · PoB ${S.pob}${aged ? ` · tree เก่า ล่าสุดคือ ${dot(S.latest_tree)}` : ""}`; $("data").className = aged ? "down" : "";
+  const dot = (v) => v.replace("_", "."), aged = S.tree !== S.latest_tree; $("data").textContent = `Tree ${dot(S.tree)} · PoB ${S.pob}`; $("data").hidden = aged; $("oldTree").hidden = !aged; $("oldTree").textContent = `Tree เก่า ${dot(S.tree)} · แปลงเป็น ${dot(S.latest_tree)}`;
   $("pts").setAttribute("aria-label", `ใช้ ${p.used} จากราว ${p.at_level} แต้ม`); $("pts").firstChild.style.width = Math.min(100, p.used / p.at_level * 100) + "%";
   const c = art.classes.find((c) => c.name === S.class), face = c && single(c.ascendancies.find((a) => a.name === asc)?.background.image || c.background.image, 3); if (face && $("face").getAttribute("src") !== face) $("face").src = face;
   $("asc").disabled = !asc; $("undo").disabled = !S.undo; $("skillbox").hidden = !S.skills.length;
@@ -317,6 +317,35 @@ function openBuild() {
   call("builds").then((l) => { $("savedBox").hidden = !l.length; $("saved").replaceChildren(...l.map((name) => el("button", { textContent: name, onclick: () => { $("open").close(); first = true; run("กำลังเปิดบิลด์…", async () => { await call("open_saved", { name }); }); } }))); }).catch(() => {});
 }
 $("openBtn").onclick = openBuild;
+
+// ---------- a build on an old tree
+const dotted = (v) => v.replace("_", ".");
+$("oldTree").onclick = async () => {
+  const B = $("convBody"), was = S.tree; $("convTitle").textContent = `แปลง Tree ${dotted(S.tree)} เป็น ${dotted(S.latest_tree)}`; B.replaceChildren(el("p", { textContent: "PoB กำลังลองแปลงให้ดูก่อน…" })); $("convGo").disabled = true; $("convert").showModal();
+  try {
+    const r = await call("try_convert_tree"); if (S.tree !== was) return $("convert").close();
+    const small = r.lost_small ? `โหนดเล็ก ${r.lost_small} โหนด` : "", names = r.lost.map((n) => n.name + (n.ascendancy ? ` (${n.ascendancy})` : "")), freed = [r.points_freed && `passive ${r.points_freed} แต้ม`, r.ascendancy_points_freed && `ascendancy ${r.ascendancy_points_freed} แต้ม`].filter(Boolean).join(" และ ");
+    B.replaceChildren(el("p", {}, el("b", { textContent: `เก็บไว้ได้ ${r.kept} โหนด` }), names.length || small ? "" : " ไม่มีโหนดที่หายไป"),
+      ...(names.length || small ? [el("h3", { textContent: "โหนดที่หายไป" }), el("p", { textContent: [names.join(", "), small].filter(Boolean).join(" และ") }), freed ? el("p", { className: "up", textContent: `ได้แต้มคืน ${freed} ใช้ "หาแผน" ช่วยลงแต้มใหม่ได้` }) : ""] : []),
+      el("h3", { textContent: "ตัวเลขหลังแปลง" }), deltas(r.before, r.after),
+      ...(r.changed.length ? [el("details", {}, el("summary", { textContent: `โหนดใหญ่ที่ข้อความเปลี่ยน ${r.changed.length} โหนด` }), ...r.changed.map((n) => el("div", { className: "was" }, el("b", { textContent: n.name }), el("small", { textContent: "เดิม: " + n.was }), el("small", { textContent: "ใหม่: " + n.now }))))] : []),
+      el("small", { textContent: "ผังเก่ายังอยู่ในบิลด์ เปิดดูได้ใน PoB และกดย้อนกลับได้" }));
+    $("convGo").disabled = false;
+  } catch (e) { B.replaceChildren(el("p", { className: "down", textContent: e.message })); }
+};
+$("convGo").onclick = () => { $("convert").close(); run("กำลังแปลง…", async () => { const { converted: r } = await call("convert_tree"); if (r.points_freed) { $("points").value = Math.min(40, r.points_freed); $("points").oninput(); } return `แปลงเป็น Tree ${dotted(r.to)} แล้ว${r.points_freed ? ` · มีแต้มว่างเพิ่ม ${r.points_freed} แต้ม` : ""}`; }); };
+
+// ---------- reports the agents wrote
+$("reportsBtn").onclick = async () => {
+  const L = $("reportList"); L.replaceChildren(); $("reports").showModal();
+  try {
+    const all = await call("reports");
+    L.replaceChildren(...all.map((r) => { const s = Array.isArray(r.stats) ? r.stats.filter((x) => typeof x?.before === "number" && typeof x?.after === "number").slice(0, 2) : [];
+      return el("a", { href: "/report/" + encodeURIComponent(r.name), target: "_blank", rel: "noopener" }, el("span", {}, el("b", { textContent: r.title || r.name }), el("small", { textContent: [r.subtitle, new Date(r.at * 1000).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })].filter(Boolean).join(" · ") }), r.verdict ? el("span", { className: "verdict", textContent: r.verdict }) : ""),
+        el("span", { className: "side" }, ...s.map((x) => el("span", { className: x.after > x.before ? "up" : x.after < x.before ? "down" : "", textContent: `${x.label} ${x.after === x.before ? "เท่าเดิม" : pct(x.before, x.after)}` })))); }));
+    if (!all.length) L.append(el("p", { textContent: "ยังไม่มีรายงาน เปิด Claude ในโฟลเดอร์ pob_mcp แล้วพิมพ์ /audit ตามด้วยโค้ด PoB และเป้าหมาย รายงานที่ได้จะมาอยู่ตรงนี้" }));
+  } catch (e) { L.replaceChildren(el("p", { className: "down", textContent: e.message })); }
+};
 
 // ---------- gems
 let skillNames = false;
@@ -530,7 +559,7 @@ $("itemText").oninput = () => {
 };
 
 // ---------- agents: Claude, Codex or any other program that speaks MCP
-const MCP = location.origin + "/mcp", TOOLS = { state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_item: "ลองไอเทม", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", uniques: "ค้นหา Unique", edit_item: "แต่งไอเทม", item_options: "หา mod/rune", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
+const MCP = location.origin + "/mcp", TOOLS = { state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_item: "ลองไอเทม", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", try_convert_tree: "ลองแปลง tree", convert_tree: "แปลง tree", uniques: "ค้นหา Unique", edit_item: "แต่งไอเทม", item_options: "หา mod/rune", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
 const ago = (ms) => ms < 5e3 ? "เมื่อครู่" : ms < 6e4 ? `${Math.round(ms / 1e3)} วินาทีก่อน` : ms < 36e5 ? `${Math.round(ms / 6e4)} นาทีก่อน` : `${Math.round(ms / 36e5)} ชั่วโมงก่อน`;
 const copyRow = (text) => el("div", { className: "copy" }, el("code", { textContent: text }), el("button", { textContent: "คัดลอก", onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = "คัดลอกแล้ว"; } catch { b.textContent = "คัดลอกไม่ได้"; } setTimeout(() => b.textContent = "คัดลอก", 1500); } }));
 let aiT;

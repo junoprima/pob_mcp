@@ -4,7 +4,7 @@
 <canvas id="c" tabindex="0" aria-label="ผัง passive คลิกโหนดเพื่ออัปหรือถอด"></canvas>
 
 <header id="who" class="glass">
-  <img id="face" alt=""><div><h1 id="title">PoE2 Studio</h1><p id="sub"></p><p id="data"></p>
+  <img id="face" alt="" src="data:,"><div><h1 id="title">PoE2 Studio</h1><p id="sub"></p><p id="data"></p><button id="oldTree" hidden></button>
   <div id="pts" role="img"><i></i></div></div>
   <button id="openBtn">เปิดบิลด์</button><button id="aiBtn"><i id="aiDot"></i>เชื่อมต่อ AI</button>
 </header>
@@ -35,7 +35,7 @@
 </aside>
 
 <nav id="tools" class="glass">
-  <button id="undo" title="ย้อนกลับ (Ctrl+Z)">ย้อนกลับ</button><button id="fit" title="ดูโหนดที่มี (F)">ทั้งบิลด์</button><button id="asc">Ascendancy</button><button id="save">เซฟ</button><button id="copy">คัดลอกโค้ด PoB</button>
+  <button id="undo" title="ย้อนกลับ (Ctrl+Z)">ย้อนกลับ</button><button id="fit" title="ดูโหนดที่มี (F)">ทั้งบิลด์</button><button id="asc">Ascendancy</button><button id="save">เซฟ</button><button id="copy">คัดลอกโค้ด PoB</button><button id="reportsBtn">รายงาน</button>
 </nav>
 <canvas id="mini" class="glass" width="340" height="340" aria-hidden="true"></canvas>
 <div id="tip" class="glass" hidden></div>
@@ -52,6 +52,10 @@
   <div class="acts" id="slotActs"></div>
   <div class="pair wide"><input id="uq" type="search" placeholder="ค้นหา Unique ด้วยชื่อหรือ mod เช่น maximum Life" aria-label="ค้นหา Unique" autocomplete="off"><div class="seg small" id="uSort" role="radiogroup" aria-label="เรียงตาม"><button data-v="dps">ดาเมจ</button><button data-v="ehp">ความอึด</button></div></div>
   <p id="uNote"></p><div id="uList"></div></dialog>
+<dialog id="convert"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="convTitle"></h2>
+  <p>บิลด์นี้ใช้ผัง passive ของแพตช์เก่า โหนดบางตัวถูกย้าย แก้ หรือลบไปแล้ว ตัวเลขที่เห็นจึงอาจไม่ตรงกับเกมตอนนี้ การแปลงจะย้ายโหนดเดิมไปผังล่าสุดให้มากที่สุด</p>
+  <div id="convBody" aria-live="polite"></div><button id="convGo" class="main">แปลงบิลด์</button></dialog>
+<dialog id="reports"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>รายงาน</h2><p>ผลวิเคราะห์ที่ AI ทำไว้ เปิดดูในแท็บใหม่</p><div id="reportList"></div></dialog>
 <dialog id="craft"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="craftTitle"></h2>
   <div id="bench"><div id="craftCard"></div><div id="craftRows"></div></div>
   <div id="picker" hidden><div class="line"><h3 id="pickTitle"></h3><button id="pickBack">← กลับ</button></div>

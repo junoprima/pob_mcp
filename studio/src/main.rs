@@ -60,7 +60,7 @@ impl App {
         }
         let _turn = self.turn.lock().await;
         match name {
-            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "uniques" | "item_tip" | "edit_item" | "item_options" | "item_bases" => self.engine.call(name, args).await,
+            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "uniques" | "item_tip" | "edit_item" | "item_options" | "item_bases" | "try_convert_tree" => self.engine.call(name, args).await,
             "plan" => {
                 let plan = self.engine.call(name, args).await?;
                 self.view.send_modify(|v| {
@@ -83,8 +83,9 @@ impl App {
                 }
                 self.change("change", json!({"add": plan["add"], "remove": plan["remove"], "attribute": plan["attribute"]})).await
             }
-            "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "remove_item" | "item_set" | "weapon_set" | "level" => self.change(name, args).await,
+            "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "remove_item" | "item_set" | "weapon_set" | "level" | "convert_tree" => self.change(name, args).await,
             "builds" => Ok(self.store.list()),
+            "reports" => Ok(self.store.reports()),
             "open_saved" => {
                 let name = args["name"].as_str().unwrap_or("");
                 let xml = self.store.read(name)?;
@@ -175,6 +176,14 @@ async fn item_picture(State(app): Shared, UrlPath(name): UrlPath<String>) -> Res
     }
 }
 
+/// The sandbox keeps a report, a page an agent wrote, from calling the studio's own API.
+async fn report(State(app): Shared, UrlPath(name): UrlPath<String>) -> Response {
+    match app.store.report(&name) {
+        Some(page) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CONTENT_SECURITY_POLICY, "sandbox allow-scripts allow-modals")], page).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn mcp_post(State(app): Shared, headers: HeaderMap, body: Bytes) -> Response {
     let refuse = |code: i32, message: &str| (StatusCode::BAD_REQUEST, Json(json!({"jsonrpc": "2.0", "id": null, "error": {"code": code, "message": message}}))).into_response();
     let Ok(msg) = serde_json::from_slice::<Value>(&body) else { return refuse(-32700, "Parse error") };
@@ -223,6 +232,7 @@ async fn main() -> Result<(), String> {
         .route("/art/{tree}", get(art_index))
         .route("/art/{tree}/{file}/{layer}/{mip}", get(art_file))
         .route("/item/{name}", get(item_picture))
+        .route("/report/{name}", get(report))
         .route("/api/view", get(view))
         .route("/api/{name}", post(api))
         .route("/mcp", post(mcp_post))

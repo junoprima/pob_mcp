@@ -39,6 +39,8 @@ fn tools() -> Value {
         tool("studio_item_options", true, "What can go in one place of an item (prefix, suffix, rune, corruption, or mod for a copied item), ranked by what it does to this build. Whether an item with these mods can be found or afforded is not known.", json!({"slot": {"type": "string"}, "kind": {"enum": ["prefix", "suffix", "mod", "rune", "corruption"]}, "index": {"type": "integer", "description": "Which prefix, suffix, socket or corruption, from 1"}, "text": {"type": "string", "description": "The draft; without it, the item in slot"}, "goal": {"enum": ["dps", "ehp"]}}), json!(["slot", "kind"])),
         tool("studio_level", false, "Sets the character's level.", json!({"level": {"type": "integer"}}), json!(["level"])),
         tool("studio_save", false, "Saves the build in builds/ under a new name; never overwrites.", json!({"name": {"type": "string"}}), json!(["name"])),
+        tool("studio_try_convert_tree", true, "For a build on an old passive tree (studio_state tree is not latest_tree): what converting it to the newest tree would keep, lose and change, and the numbers before and after. The build stays as it is.", json!({}), json!([])),
+        tool("studio_convert_tree", false, "Converts the build's passive tree to the newest one. Passives that are gone or cut off are lost and their points come free. The old tree stays in the build's tree list; studio_undo takes it back.", json!({}), json!([])),
         tool("studio_undo", false, "Takes back the last change.", json!({}), json!([])),
         tool("studio_export", true, "The Path of Building code of the build.", json!({}), json!([])),
     ])

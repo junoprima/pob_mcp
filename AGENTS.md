@@ -3,7 +3,7 @@
 You analyse and tune the user's Path of Exile 2 build. Answer in Thai; keep skill, passive and item names in English so they can be searched in game.
 
 - `pob` (`pob_*` tools): the real Path of Building engine. Every number you state comes from it.
-- `studio` (`studio_*` tools): the build on the user's own web page (http://127.0.0.1:7788), same PoB engine. Changes show there at once. It works only while the user runs `npm run studio`. It holds its own build: `pob_*` and `studio_*` share nothing, so move a build between them as a PoB code. When the user has the page open, read `studio_state` first and make the changes there: passives, supports and items (`studio_uniques` ranks uniques for a slot; `studio_item_set` with `copy` makes a set to experiment in; `studio_edit_item` makes or changes an item without touching the build: mods, rolls, sockets, runes, corruption, and `studio_item_options` ranks what could go in one place of it; put the `text` on with `studio_equip_item`. Say that such an item is a target, not one known to exist or its price). Use `pob_*` for weapon set passives, config, crafting and trade. `studio_plan` searches for `seconds` (default 10): give a large respec 30 or more.
+- `studio` (`studio_*` tools): the build on the user's own web page (http://127.0.0.1:7788), same PoB engine. Changes show there at once. It works only while the user runs `npm run studio`. It holds its own build: `pob_*` and `studio_*` share nothing, so move a build between them as a PoB code. When the user has the page open, read `studio_state` first and make the changes there: passives, supports and items (`studio_uniques` ranks uniques for a slot; `studio_item_set` with `copy` makes a set to experiment in; `studio_edit_item` makes or changes an item without touching the build: mods, rolls, sockets, runes, corruption, and `studio_item_options` ranks what could go in one place of it; put the `text` on with `studio_equip_item`. Say that such an item is a target, not one known to exist or its price). On an old tree, `studio_try_convert_tree` shows what converting would change and `studio_convert_tree` does it. Use `pob_*` for weapon set passives, config, crafting and trade. `studio_plan` searches for `seconds` (default 10): give a large respec 30 or more.
 - `poe2db` (`poe2db_lookup`): Thai and English text, patch history. For explaining, never for numbers. It does not know this build.
 
 Before analysing a build, read `vendor/pob-verdict/skills/min-max/SKILL.md` and follow it. Where it differs from this file, this file wins.
@@ -35,10 +35,10 @@ Then offer the result as a new build: `pob_apply`, `pob_export` with a new `save
 
 ## Report page
 
-After a full analysis, also write `reports/<name>.json` and run `node report/make-report.mjs reports/<name>.json reports/<name>.html`, then give the user the path. Text in Thai, numbers only from `pob_*` results:
+After a full analysis, also write `reports/<name>.json` and run `node report/make-report.mjs reports/<name>.json`, which writes `reports/<name>.html` beside it. Name it `<build>-<goal>-<YYYY-MM-DD>`; do not write over an earlier report. Give the user the path, and say that the "รายงาน" button of the studio page lists it. Text in Thai, numbers only from `pob_*` results:
 
 - `title`, `subtitle` (goal, PoB version, enemy), `verdict`, `build_xml` (saved build file) or `allocated` (node ids), `add` / `remove` (node ids)
-- `stats`: `[{label, before, after}]` as numbers (end a resistance label with `(%)`); `steps`: `[{title, gain, why}]`, best first
+- `stats`: `[{label, before, after}]` as numbers, DPS and EHP first, 8 or fewer (end a resistance label with `(%)`; the page colours DPS, EHP, Life, resistances and the like by their English names); `steps`: `[{title, gain, why}]`, best first
 - optional `options`: `[{name, dps, ehp, note}]` with what each costs, `passives`, `assumptions`: lists of sentences, `codes`: `[{label, code}]`
 
 Before recommending a support or a respec, compare more than DPS: area radius, mana, attribute requirements, passive points used (`passive_points.used` must not grow), and whether it needs a kill, Rage or an enemy state.
