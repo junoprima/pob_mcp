@@ -2,6 +2,7 @@
   "permissions": {
     "deny": [
       "mcp__pob__pob_update",
+      "Edit(//d/Tools/Path of Building Community (PoE2)/**)",
       "Edit(//d/Relax/PathOfBuildingCommunity-PoE2-Portable/**)",
       "Edit(//d/Relax/PathOfBuildingCommunity-Portable/**)"
     ]

@@ -15,7 +15,7 @@
 | `report/` | ตัวสร้างหน้ารายงาน ผลอยู่ใน `reports/` |
 | `builds/` | บิลด์ที่ agent เซฟ |
 
-- หลังอัปเดต PoB: `pwsh scripts/sync-pob.ps1`
-- ติดตั้งใหม่: `npm ci --ignore-scripts` แล้วรัน `sync-pob.ps1`
+- หลังอัปเดต PoB: `powershell -ExecutionPolicy Bypass -File scripts/sync-pob.ps1`
+- ติดตั้งใหม่: `npm ci --ignore-scripts` แล้วรันคำสั่ง sync ข้างบน
 - ทดสอบ: `npm test`
 - ย้ายโฟลเดอร์: แก้ path ใน `.mcp.json` และ `.codex/config.toml`
