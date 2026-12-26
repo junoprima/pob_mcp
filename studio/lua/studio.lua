@@ -123,7 +123,7 @@ function M.state()
 	for i, g in ipairs(build.skillsTab.socketGroupList) do skills[i] = clean(g.displayLabel or g.label) end
 	return {
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
-		tree = spec.treeVersion, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts,
+		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts,
 		points = { used = used, ascendancy = asc, at_level = build.characterLevel - 1 + build.maxWeaponSets }, skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
 		groups = M.describe.groups(), items = M.describe.items(), item_sets = M.describe.sets(),
 		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = build.itemsTab:GetWeaponSetCount(build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB),

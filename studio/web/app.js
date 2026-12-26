@@ -242,7 +242,9 @@ function show(old) {
   const same = old?.open && old.tree === S.tree && old.class === S.class, fresh = same ? [...have].filter((i) => !before.has(i)) : [], lost = same ? [...before].filter((i) => !have.has(i)) : [];
   if (!calm) { let t = now; const waves = order(fresh, before), gap = Math.min(110, 1600 / Math.max(1, waves.length)); for (const w of waves) { for (const i of w) born.set(i, t); t += gap; } for (const i of lost) gone.set(i, now); }
   $("title").textContent = S.name; const p = S.points, asc = S.ascendancy && S.ascendancy !== "None" ? S.ascendancy : "";
-  $("sub").textContent = `${asc || S.class} เลเวล ${S.level} · ${p.used}/${p.at_level} แต้ม · asc ${p.ascendancy}/8${p.used > p.at_level ? " · แต้มเกินเลเวล" : ""}`; $("sub").classList.toggle("down", p.used > p.at_level); $("pts").setAttribute("aria-label", `ใช้ ${p.used} จากราว ${p.at_level} แต้ม`); $("pts").firstChild.style.width = Math.min(100, p.used / p.at_level * 100) + "%";
+  $("sub").textContent = `${asc || S.class} เลเวล ${S.level} · ${p.used}/${p.at_level} แต้ม · asc ${p.ascendancy}/8${p.used > p.at_level ? " · แต้มเกินเลเวล" : ""}`; $("sub").classList.toggle("down", p.used > p.at_level);
+  const dot = (v) => v.replace("_", "."), aged = S.tree !== S.latest_tree; $("data").textContent = `Tree ${dot(S.tree)} · PoB ${S.pob}${aged ? ` · tree เก่า ล่าสุดคือ ${dot(S.latest_tree)}` : ""}`; $("data").className = aged ? "down" : "";
+  $("pts").setAttribute("aria-label", `ใช้ ${p.used} จากราว ${p.at_level} แต้ม`); $("pts").firstChild.style.width = Math.min(100, p.used / p.at_level * 100) + "%";
   const c = art.classes.find((c) => c.name === S.class), face = c && single(c.ascendancies.find((a) => a.name === asc)?.background.image || c.background.image, 3); if (face && $("face").getAttribute("src") !== face) $("face").src = face;
   $("asc").disabled = !asc; $("undo").disabled = !S.undo; $("skillbox").hidden = !S.skills.length;
   $("skill").replaceChildren(...S.skills.map((s, i) => el("option", { value: i + 1, textContent: s || "กลุ่ม " + (i + 1) }))); $("skill").value = S.main_skill;

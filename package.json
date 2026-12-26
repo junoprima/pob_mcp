@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=20" },
-  "scripts": { "studio": "cargo run --manifest-path studio/Cargo.toml", "test": "node --test \"poe2db/*.test.mjs\" \"report/*.test.mjs\"" },
+  "scripts": { "prestudio": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sync-pob.ps1 -IfChanged", "studio": "cargo run --manifest-path studio/Cargo.toml", "test": "node --test \"poe2db/*.test.mjs\" \"report/*.test.mjs\"" },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "highs": "1.16.0",
