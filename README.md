@@ -26,7 +26,7 @@
 **1. ดาวน์โหลดโปรเจกต์**
 
 ```powershell
-git clone -b local-setup https://github.com/junoprima/pob_mcp.git
+git clone https://github.com/junoprima/pob_mcp.git
 cd pob_mcp
 npm ci --ignore-scripts
 ```
