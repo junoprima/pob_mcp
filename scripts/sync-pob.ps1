@@ -1,8 +1,9 @@
 # Copies the engine files of the portable PoB (PoE2) into .\pob2. Reads the original, never writes to it.
 # Left out on purpose: programs and updaters, Settings.xml (may hold login tokens), saved builds, loose images.
 # The tree artwork (*.zst) is for the studio page.
+# Another place than the default: set POB_SOURCE, or give -Source.
 # -IfChanged (each `npm run studio`): copies only when the original has another version, and never stops the studio.
-param([string]$Source = 'D:\Tools\Path of Building Community (PoE2)', [switch]$IfChanged)
+param([string]$Source = $(if ($env:POB_SOURCE) { $env:POB_SOURCE } else { 'D:\Tools\Path of Building Community (PoE2)' }), [switch]$IfChanged)
 $dest = Join-Path (Split-Path $PSScriptRoot) 'pob2'
 function Get-Version($file) { if (Test-Path $file) { [regex]::Match((Get-Content $file -Raw), '<Version[^>]*number="([^"]+)"').Groups[1].Value } }
 try {
