@@ -16,7 +16,8 @@
   <div id="hero"></div>
   <div id="res"></div>
   <dl id="more"></dl>
-  <section id="planner">
+  <div class="seg" id="tab" role="tablist"><button data-v="tree">ผัง</button><button data-v="gems">เจม</button><button data-v="items">ของ</button></div>
+  <section id="planner" data-tab="tree">
     <h2>หาโหนดที่คุ้มที่สุด</h2>
     <div class="seg" id="goal" role="radiogroup" aria-label="เป้าหมาย"><button data-v="dps">ดาเมจ</button><button data-v="ehp">ความอึด</button><button data-v="balanced">สมดุล</button></div>
     <label class="slide"><span>แต้มใหม่ <output id="pv"></output></span><input id="points" type="range" min="0" max="40" value="5"></label>
@@ -24,11 +25,14 @@
     <div class="line"><span>โหนด attribute เป็น</span><div class="seg small" id="attr" role="radiogroup" aria-label="ค่าของโหนด attribute"><button data-v="str">Str</button><button data-v="dex">Dex</button><button data-v="int">Int</button></div></div>
     <button id="go" class="main">หาแผน</button>
   </section>
-  <section id="plan" hidden></section>
+  <section id="plan" data-tab="tree" hidden></section>
+  <section id="gems" data-tab="gems"><div id="groups"></div>
+    <form id="newSkill" class="pair"><input id="skillName" list="skills" placeholder="เพิ่มสกิล เช่น Spark" aria-label="ชื่อสกิลที่จะเพิ่ม"><button>เพิ่ม</button></form><datalist id="skills"></datalist></section>
+  <section id="items" data-tab="items"><h2>ลองไอเทมก่อนใส่</h2><textarea id="itemText" aria-label="ข้อความไอเทม" placeholder="ในเกมภาษาอังกฤษ ชี้ไอเทมแล้วกด Ctrl+C นำมาวางตรงนี้"></textarea><div id="itemResult"></div><div id="slots"></div></section>
 </aside>
 
 <nav id="tools" class="glass">
-  <button id="undo" title="ย้อนกลับ (Ctrl+Z)">ย้อนกลับ</button><button id="fit" title="ดูโหนดที่มี (F)">ทั้งบิลด์</button><button id="asc">Ascendancy</button><button id="copy">คัดลอกโค้ด PoB</button>
+  <button id="undo" title="ย้อนกลับ (Ctrl+Z)">ย้อนกลับ</button><button id="fit" title="ดูโหนดที่มี (F)">ทั้งบิลด์</button><button id="asc">Ascendancy</button><button id="save">เซฟ</button><button id="copy">คัดลอกโค้ด PoB</button>
 </nav>
 <canvas id="mini" class="glass" width="340" height="340" aria-hidden="true"></canvas>
 <div id="tip" class="glass" hidden></div>
@@ -37,6 +41,9 @@
 <dialog id="open"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form>
   <h2>เปิดบิลด์ของคุณ</h2><p>ใน Path of Building ไปที่ Import/Export Build กด Generate แล้ว Copy นำมาวางตรงนี้</p>
   <textarea id="code" aria-label="โค้ด PoB" placeholder="วางโค้ด PoB"></textarea><button id="load" class="main">เปิดโค้ดนี้</button>
-  <h3>หรือเริ่มจากบิลด์เปล่า</h3><div id="classes"></div>
+  <div id="savedBox" hidden><h3>บิลด์ที่เซฟไว้</h3><div id="saved"></div></div>
+  <div class="line fresh"><h3 id="classTitle">หรือเริ่มจากบิลด์เปล่า</h3><label>เลเวล <input id="level" type="number" min="1" max="100" value="90"></label></div><div id="classes"></div>
 </dialog>
+<dialog id="suggest"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="suggestTitle"></h2><p id="suggestSub"></p><div id="suggestList"></div></dialog>
+<dialog id="saveBox"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>เซฟบิลด์</h2><p>เก็บในโฟลเดอร์ builds เปิดด้วย PoB ได้ ชื่อซ้ำจะเติมเลขให้ ไม่ทับของเดิม</p><form id="saveForm" class="pair"><input id="saveName" aria-label="ชื่อบิลด์" maxlength="80"><button class="main">เซฟ</button></form></dialog>
 <script src="/app.js"></script></body></html>

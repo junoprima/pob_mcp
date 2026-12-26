@@ -2,11 +2,27 @@
 use std::io::Read;
 use std::path::Path;
 
+/// `png`, kept in `cache` once made: unpacking a large texture takes a second. A newer PoB file is decoded again.
+pub fn cached(file: &Path, layer: Option<usize>, mip: usize, cache: &Path) -> Result<Vec<u8>, String> {
+    let stamp = std::fs::metadata(file).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    let stem = file.file_name().unwrap_or_default().to_string_lossy();
+    let kept = cache.join(format!("{stem}-{}-{mip}-{stamp}.png", layer.map_or("all".into(), |l| l.to_string())));
+    if let Ok(png) = std::fs::read(&kept) {
+        return Ok(png);
+    }
+    let made = png(file, layer, mip)?;
+    let tmp = kept.with_extension(format!("{:?}.tmp", std::thread::current().id()).replace(['(', ')'], ""));
+    if std::fs::create_dir_all(cache).and_then(|()| std::fs::write(&tmp, &made)).and_then(|()| std::fs::rename(&tmp, &kept)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(made)
+}
+
 /// Decodes one 4x4 block to RGBA.
 type Decoder = fn(&[u8], &mut [u8], usize);
 
 /// One PNG with every layer of the texture side by side in a near-square grid, or a single layer (0-based).
-pub fn png(file: &Path, layer: Option<usize>, mip: usize) -> Result<Vec<u8>, String> {
+fn png(file: &Path, layer: Option<usize>, mip: usize) -> Result<Vec<u8>, String> {
     let raw = std::fs::File::open(file).map_err(|_| "no such artwork: run scripts/sync-pob.ps1")?;
     let mut dds = Vec::new();
     ruzstd::decoding::StreamingDecoder::new(raw).map_err(|e| e.to_string())?.read_to_end(&mut dds).map_err(|e| e.to_string())?;

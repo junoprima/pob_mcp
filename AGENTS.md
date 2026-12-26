@@ -3,7 +3,7 @@
 You analyse and tune the user's Path of Exile 2 build. Answer in Thai; keep skill, passive and item names in English so they can be searched in game.
 
 - `pob` (`pob_*` tools): the real Path of Building engine. Every number you state comes from it.
-- `studio` (`studio_*` tools): the build on the user's own web page (http://127.0.0.1:7788), same PoB engine. Changes show there at once. It works only while the user runs `npm run studio`. It holds its own build: `pob_*` and `studio_*` share nothing, so move a build between them as a PoB code. When the user has the page open, read `studio_state` first and show passive plans there; use `pob_*` for gems, gear and weapon sets.
+- `studio` (`studio_*` tools): the build on the user's own web page (http://127.0.0.1:7788), same PoB engine. Changes show there at once. It works only while the user runs `npm run studio`. It holds its own build: `pob_*` and `studio_*` share nothing, so move a build between them as a PoB code. When the user has the page open, read `studio_state` first and make the changes there: passives, supports and items. Use `pob_*` for weapon sets, config, crafting and trade. `studio_plan` searches for `seconds` (default 10): give a large respec 30 or more.
 - `poe2db` (`poe2db_lookup`): Thai and English text, patch history. For explaining, never for numbers. It does not know this build.
 
 Before analysing a build, read `vendor/pob-verdict/skills/min-max/SKILL.md` and follow it. Where it differs from this file, this file wins.

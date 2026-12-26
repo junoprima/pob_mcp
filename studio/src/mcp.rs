@@ -1,6 +1,9 @@
 //! MCP over HTTP (stateless, JSON replies): the same build the web page shows.
 use crate::App;
 use serde_json::{Value, json};
+use std::sync::Arc;
+
+const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const HELP: &str = "The player's build, shown live on the studio web page: what you change here moves on their screen at once, and what they click there is in the next studio_state. Every number is computed by Path of Building. Plan first, apply when the player agreed; studio_undo takes a change back.";
 
@@ -19,21 +22,60 @@ fn tools() -> Value {
         tool("studio_find", true, "Finds passives by name or stat text, nearest first. points = cost to reach.", json!({"query": {"type": "string"}}), json!(["query"])),
         tool("studio_try", true, "Computes adding and removing passives without changing the build. Nodes on the way are added too.", json!({"add": ids, "remove": ids, "attribute": attribute}), json!([])),
         tool("studio_change", false, "Takes and removes passives; the page shows it at once. Nodes on the way are added, nodes cut off are removed.", json!({"add": ids, "remove": ids, "attribute": attribute}), json!([])),
-        tool("studio_plan", false, "Looks for the best passives for a goal and shows the plan on the page; the build stays as it is. Keeps EHP, Life + ES, resistances, Spirit and attribute requirements ('worse' lists what it could not keep). Greedy: good, not proven best.", json!({"goal": {"enum": ["dps", "ehp", "balanced"]}, "points": {"type": "integer", "description": "New points to spend"}, "respec": {"type": "integer", "description": "Taken points it may move, up to 40"}, "attribute": attribute}), json!(["goal"])),
+        tool("studio_plan", false, "Looks for the best passives for a goal and shows the plan on the page; the build stays as it is. Keeps EHP, Life + ES, resistances, Spirit and attribute requirements ('worse' lists what it could not keep). A search: good, not proven best.", json!({"goal": {"enum": ["dps", "ehp", "balanced"]}, "points": {"type": "integer", "description": "New points to spend"}, "respec": {"type": "integer", "description": "Taken points it may move, up to 40"}, "seconds": {"type": "integer", "description": "Search time, default 10, up to 60: longer finds more"}, "attribute": attribute}), json!(["goal"])),
         tool("studio_apply_plan", false, "Applies the plan now shown on the page.", json!({}), json!([])),
         tool("studio_main_skill", false, "Chooses the skill group whose damage is computed (1-based, order of studio_state skills).", json!({"group": {"type": "integer"}}), json!(["group"])),
+        tool("studio_suggest_gems", true, "Every support that fits a skill group, ranked by that skill's DPS in PoB, and what each support now in it is worth. Read the text: PoB counts effects that may need a kill, Rage or an enemy state.", json!({"group": {"type": "integer"}, "replace": {"type": "integer", "description": "Index of the support to replace; without it, one is added"}}), json!([])),
+        tool("studio_gem", false, "One change to a skill group: add a support by name (with index: in place of that gem), remove the gem at index (the only skill gem of a group takes the group with it), or set its level, quality or enabled. Without group: add is a new skill.", json!({"group": {"type": "integer"}, "index": {"type": "integer"}, "add": {"type": "string"}, "remove": {"type": "boolean"}, "level": {"type": "integer"}, "quality": {"type": "integer"}, "enabled": {"type": "boolean"}, "main": {"type": "boolean", "description": "Make the new skill the main one"}}), json!([])),
+        tool("studio_try_item", true, "Computes an item (text copied in game, or PoB item text) in every slot it fits.", json!({"text": {"type": "string"}, "slot": {"type": "string"}}), json!(["text"])),
+        tool("studio_equip_item", false, "Equips an item from its text; without slot, in an empty ring, charm, flask or jewel slot if there is one, else the first that fits. 'equipped' is the slot used.", json!({"text": {"type": "string"}, "slot": {"type": "string"}}), json!(["text"])),
+        tool("studio_level", false, "Sets the character's level.", json!({"level": {"type": "integer"}}), json!(["level"])),
+        tool("studio_save", false, "Saves the build in builds/ under a new name; never overwrites.", json!({"name": {"type": "string"}}), json!(["name"])),
         tool("studio_undo", false, "Takes back the last change.", json!({}), json!([])),
         tool("studio_export", true, "The Path of Building code of the build.", json!({}), json!([])),
     ])
 }
 
+/// Arguments against the tool's own schema: PoB's Lua would take a wrong type half-way into a change.
+pub fn check(name: &str, args: &Value) -> Result<(), String> {
+    let all = tools();
+    let Some(tool) = all.as_array().into_iter().flatten().find(|t| t["name"].as_str().and_then(|n| n.strip_prefix("studio_")) == Some(name)) else {
+        return Ok(()); // only the page uses it
+    };
+    let (args, schema) = (args.as_object().ok_or("Arguments are a JSON object")?, &tool["inputSchema"]);
+    if let Some(missing) = schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|k| !args.contains_key(*k)) {
+        return Err(format!("{missing} is missing"));
+    }
+    for (key, v) in args {
+        let want = &schema["properties"][key];
+        let fits = match want["type"].as_str() {
+            Some("string") => v.is_string(),
+            Some("boolean") => v.is_boolean(),
+            Some("integer") => v.is_i64(),
+            Some("array") => v.as_array().is_some_and(|a| a.iter().all(Value::is_i64)),
+            _ if want["enum"].is_array() => want["enum"].as_array().is_some_and(|e| e.contains(v)),
+            _ => return Err(format!("There is no argument {key}")),
+        };
+        if !fits {
+            let kind = match want["type"].as_str() {
+                Some("array") => "a list of whole numbers".into(),
+                Some("integer") => "a whole number".into(),
+                Some(t) => format!("a {t}"),
+                None => format!("one of {}", want["enum"]),
+            };
+            return Err(format!("{key} must be {kind}"));
+        }
+    }
+    Ok(())
+}
+
 /// Answers one JSON-RPC message; None for notifications.
-pub async fn handle(app: &App, msg: Value) -> Option<Value> {
+pub async fn handle(app: &Arc<App>, msg: Value) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let params = &msg["params"];
     let result = match msg["method"].as_str().unwrap_or("") {
         "initialize" => json!({
-            "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "protocolVersion": VERSIONS.iter().find(|v| params["protocolVersion"] == **v).unwrap_or(&VERSIONS[0]),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "studio", "version": env!("CARGO_PKG_VERSION")},
             "instructions": HELP,
@@ -61,4 +103,18 @@ pub async fn handle(app: &App, msg: Value) -> Option<Value> {
         other => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("Unknown method {other}")}})),
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arguments_are_checked_before_the_engine_sees_them() {
+        assert!(check("change", &json!({"add": [1, 2], "attribute": "dex"})).is_ok());
+        assert!(check("state", &json!({})).is_ok() && check("open_saved", &json!({"name": "x"})).is_ok());
+        for (name, bad) in [("change", json!({"add": 5})), ("change", json!({"add": ["a"]})), ("change", json!({"attribute": "luck"})), ("level", json!({})), ("level", json!({"level": 1.5})), ("state", json!({"x": 1})), ("state", json!([]))] {
+            assert!(check(name, &bad).is_err(), "{name} {bad}");
+        }
+    }
 }

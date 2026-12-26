@@ -1,7 +1,9 @@
 mod art;
 mod engine;
 mod mcp;
+mod store;
 
+use axum::body::Bytes;
 use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -30,13 +32,22 @@ struct App {
     /// One change at a time, so a plan always belongs to the build it was made for.
     turn: Mutex<()>,
     trees: PathBuf,
+    store: store::Store,
 }
 
 impl App {
-    async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
+    /// Runs to its end even when the caller hangs up: a half-followed change would leave the page behind the engine.
+    async fn call(self: &Arc<Self>, name: &str, args: Value) -> Result<Value, String> {
+        let args = if args.is_null() { json!({}) } else { args };
+        mcp::check(name, &args)?;
+        let (app, name) = (self.clone(), name.to_owned());
+        tokio::spawn(async move { app.run(&name, args).await }).await.map_err(|_| "studio failed inside: restart it".to_string())?
+    }
+
+    async fn run(&self, name: &str, args: Value) -> Result<Value, String> {
         let _turn = self.turn.lock().await;
         match name {
-            "state" | "find" | "try" | "export" | "tree" => self.engine.call(name, args).await,
+            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" => self.engine.call(name, args).await,
             "plan" => {
                 let plan = self.engine.call(name, args).await?;
                 self.view.send_modify(|v| {
@@ -59,7 +70,18 @@ impl App {
                 }
                 self.change("change", json!({"add": plan["add"], "remove": plan["remove"], "attribute": plan["attribute"]})).await
             }
-            "load" | "new" | "change" | "main_skill" | "undo" => self.change(name, args).await,
+            "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "remove_item" | "level" => self.change(name, args).await,
+            "builds" => Ok(self.store.list()),
+            "open_saved" => {
+                let name = args["name"].as_str().unwrap_or("");
+                let xml = self.store.read(name)?;
+                self.change("load", json!({"xml": xml, "name": name})).await
+            }
+            "save" => {
+                let xml = self.engine.call("export", Value::Null).await?;
+                let name = self.store.save(args["name"].as_str().unwrap_or("build"), xml["xml"].as_str().unwrap_or(""))?;
+                Ok(json!({"saved": name}))
+            }
             _ => Err(format!("Unknown function {name}")),
         }
     }
@@ -67,6 +89,11 @@ impl App {
     async fn change(&self, name: &str, args: Value) -> Result<Value, String> {
         let state = self.engine.call(name, args).await?;
         self.view.send_modify(|v| *v = View { rev: v.rev + 1, state: state.clone(), plan: Value::Null });
+        // Kept for the next start; a full disk must not undo the change just made
+        match self.engine.call("export", Value::Null).await {
+            Ok(build) => self.store.keep_session(&json!({"name": state["name"], "xml": build["xml"]})),
+            Err(e) => eprintln!("session not kept: {e}"),
+        }
         Ok(state)
     }
 }
@@ -119,15 +146,21 @@ async fn art_file(State(app): Shared, UrlPath((tree, file, layer, mip)): UrlPath
     if !is_plain(&tree) || !is_plain(&file) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let cache = app.store.art().join(&tree);
     let path = app.trees.join(tree).join(format!("{file}.dds.zst"));
-    match tokio::task::spawn_blocking(move || art::png(&path, layer.parse().ok(), mip)).await {
+    match tokio::task::spawn_blocking(move || art::cached(&path, layer.parse().ok(), mip, &cache)).await {
         Ok(Ok(png)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=604800")], png).into_response(),
         Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 
-async fn mcp_post(State(app): Shared, Json(msg): Json<Value>) -> Response {
+async fn mcp_post(State(app): Shared, body: Bytes) -> Response {
+    let refuse = |code: i32, message: &str| (StatusCode::BAD_REQUEST, Json(json!({"jsonrpc": "2.0", "id": null, "error": {"code": code, "message": message}}))).into_response();
+    let Ok(msg) = serde_json::from_slice::<Value>(&body) else { return refuse(-32700, "Parse error") };
+    if !msg.is_object() {
+        return refuse(-32600, "Send one JSON-RPC message at a time");
+    }
     match mcp::handle(&app, msg).await {
         Some(v) => Json(v).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
@@ -145,9 +178,16 @@ async fn main() -> Result<(), String> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| format!("port {port}: {e}"))?;
     let trees = pob.join("TreeData");
     let engine = Engine::start(&pob, &root.join("pob-shim"))?;
-    let app = Arc::new(App { engine, view: watch::Sender::new(View::default()), turn: Mutex::new(()), trees });
+    // Counts from the clock, so a page left open over a restart sees that its number is old
+    let rev = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_millis() as u64);
+    let app = Arc::new(App { engine, view: watch::Sender::new(View { rev, ..View::default() }), turn: Mutex::new(()), trees, store: store::Store::new(&root.join("..")) });
     let pob = app.engine.call("version", Value::Null).await?;
-    app.change("new", json!({"class": "Ranger"})).await?;
+    let last = app.store.session();
+    let opened = !last.is_null() && app.change("load", last).await.is_ok();
+    if !opened {
+        app.store.set_session_aside();
+        app.change("new", json!({"class": "Ranger"})).await?;
+    }
     println!("Studio: http://127.0.0.1:{port}  (MCP: /mcp, Path of Building {})", pob["pob"].as_str().unwrap_or("?"));
     let router = Router::new()
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
