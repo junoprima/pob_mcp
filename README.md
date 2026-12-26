@@ -6,12 +6,15 @@
 
 **คำสั่งลัดใน Claude:** `/audit` ตรวจทั้งบิลด์, `/tune` จูน passive, `/compare` เทียบสองบิลด์ (ใส่โค้ดต่อท้าย)
 
+**Studio (หน้าเว็บของเราเอง):** รัน `npm run studio` แล้วเปิด http://127.0.0.1:7788 คลิกโหนดเองหรือสั่ง Claude/Codex ก็เห็นผลบนหน้าเดียวกันทันที เปิด studio ก่อนเริ่มเซสชัน agent (ครั้งแรกต้องมี [Rust](https://rustup.rs) และ C++ Build Tools) เปลี่ยนพอร์ตด้วย `STUDIO_PORT`
+
 | ที่ | คืออะไร |
 |---|---|
 | `AGENTS.md` | คู่มือการทำงานของ agent (Claude และ Codex ใช้ร่วมกัน) |
 | `poe2db/` | MCP ค้น poe2db ไทย/อังกฤษ เก็บผลไว้ 7 วันใน `.data/` |
 | `vendor/pob-verdict/` | ตัวคำนวณ [Swih/pob-verdict](https://github.com/Swih/pob-verdict) 0.42.0 (MIT) ไม่ได้แก้โค้ด |
 | `pob2/` | สำเนา PoB PoE2 โฟลเดอร์โปรแกรมเดิมไม่ถูกแตะ |
+| `studio/` | โปรแกรม Rust: รัน engine ของ PoB, หน้าเว็บ และ MCP (`pob-shim/` และ `lua/zlib_ffi.lua` มาจาก PoB กับ pob-verdict, MIT) |
 | `report/` | ตัวสร้างหน้ารายงาน ผลอยู่ใน `reports/` |
 | `builds/` | บิลด์ที่ agent เซฟ |
 

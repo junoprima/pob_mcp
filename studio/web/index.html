@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PoE2 Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head><body>
+<canvas id="c" tabindex="0" aria-label="ผัง passive คลิกโหนดเพื่ออัปหรือถอด"></canvas>
+
+<header id="who" class="glass">
+  <img id="face" alt=""><div><h1 id="title">PoE2 Studio</h1><p id="sub"></p>
+  <div id="pts" role="img"><i></i></div></div>
+  <button id="openBtn">เปิดบิลด์</button>
+</header>
+
+<form id="find" class="glass" role="search"><input id="q" type="search" placeholder="ค้นหาโหนด เช่น attack speed" aria-label="ค้นหาโหนด" autocomplete="off"><output id="count"></output><kbd>/</kbd></form>
+
+<aside id="side" class="glass">
+  <label id="skillbox">สกิลหลัก<select id="skill"></select></label>
+  <div id="hero"></div>
+  <div id="res"></div>
+  <dl id="more"></dl>
+  <section id="planner">
+    <h2>หาโหนดที่คุ้มที่สุด</h2>
+    <div class="seg" id="goal" role="radiogroup" aria-label="เป้าหมาย"><button data-v="dps">ดาเมจ</button><button data-v="ehp">ความอึด</button><button data-v="balanced">สมดุล</button></div>
+    <label class="slide"><span>แต้มใหม่ <output id="pv"></output></span><input id="points" type="range" min="0" max="40" value="5"></label>
+    <label class="slide"><span>ย้ายแต้มเดิม <output id="rv"></output></span><input id="respec" type="range" min="0" max="40" value="0"></label>
+    <div class="line"><span>โหนด attribute เป็น</span><div class="seg small" id="attr" role="radiogroup" aria-label="ค่าของโหนด attribute"><button data-v="str">Str</button><button data-v="dex">Dex</button><button data-v="int">Int</button></div></div>
+    <button id="go" class="main">หาแผน</button>
+  </section>
+  <section id="plan" hidden></section>
+</aside>
+
+<nav id="tools" class="glass">
+  <button id="undo" title="ย้อนกลับ (Ctrl+Z)">ย้อนกลับ</button><button id="fit" title="ดูโหนดที่มี (F)">ทั้งบิลด์</button><button id="asc">Ascendancy</button><button id="copy">คัดลอกโค้ด PoB</button>
+</nav>
+<canvas id="mini" class="glass" width="340" height="340" aria-hidden="true"></canvas>
+<div id="tip" class="glass" hidden></div>
+<div id="msg" class="glass" role="status" hidden></div>
+
+<dialog id="open"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form>
+  <h2>เปิดบิลด์ของคุณ</h2><p>ใน Path of Building ไปที่ Import/Export Build กด Generate แล้ว Copy นำมาวางตรงนี้</p>
+  <textarea id="code" aria-label="โค้ด PoB" placeholder="วางโค้ด PoB"></textarea><button id="load" class="main">เปิดโค้ดนี้</button>
+  <h3>หรือเริ่มจากบิลด์เปล่า</h3><div id="classes"></div>
+</dialog>
+<script src="/app.js"></script></body></html>

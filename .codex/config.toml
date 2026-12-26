@@ -14,3 +14,7 @@ POB_MCP_DATA_DIR = "D:/Coding/pob_mcp/.data"
 command = "node"
 args = ["D:/Coding/pob_mcp/poe2db/server.mjs"]
 tool_timeout_sec = 60
+
+[mcp_servers.studio]
+url = "http://127.0.0.1:7788/mcp"
+tool_timeout_sec = 300

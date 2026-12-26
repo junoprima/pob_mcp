@@ -4,3 +4,5 @@ pob2/
 builds/
 reports/
 .playwright-mcp/
+pob-live/
+studio/target/

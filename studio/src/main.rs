@@ -1,0 +1,192 @@
+mod art;
+mod engine;
+mod mcp;
+
+use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use engine::Engine;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::{Mutex, watch};
+
+/// What the page shows: the build and the plan waiting on top of it.
+#[derive(Clone, Default)]
+struct View {
+    rev: u64,
+    state: Value,
+    plan: Value,
+}
+
+struct App {
+    engine: Engine,
+    view: watch::Sender<View>,
+    /// One change at a time, so a plan always belongs to the build it was made for.
+    turn: Mutex<()>,
+    trees: PathBuf,
+}
+
+impl App {
+    async fn call(&self, name: &str, args: Value) -> Result<Value, String> {
+        let _turn = self.turn.lock().await;
+        match name {
+            "state" | "find" | "try" | "export" | "tree" => self.engine.call(name, args).await,
+            "plan" => {
+                let plan = self.engine.call(name, args).await?;
+                self.view.send_modify(|v| {
+                    v.rev += 1;
+                    v.plan = plan.clone();
+                });
+                Ok(plan)
+            }
+            "clear_plan" => {
+                self.view.send_modify(|v| {
+                    v.rev += 1;
+                    v.plan = Value::Null;
+                });
+                Ok(json!({}))
+            }
+            "apply_plan" => {
+                let plan = self.view.borrow().plan.clone();
+                if plan.is_null() {
+                    return Err("There is no plan: call studio_plan first".into());
+                }
+                self.change("change", json!({"add": plan["add"], "remove": plan["remove"], "attribute": plan["attribute"]})).await
+            }
+            "load" | "new" | "change" | "main_skill" | "undo" => self.change(name, args).await,
+            _ => Err(format!("Unknown function {name}")),
+        }
+    }
+
+    async fn change(&self, name: &str, args: Value) -> Result<Value, String> {
+        let state = self.engine.call(name, args).await?;
+        self.view.send_modify(|v| *v = View { rev: v.rev + 1, state: state.clone(), plan: Value::Null });
+        Ok(state)
+    }
+}
+
+type Shared = State<Arc<App>>;
+
+/// Only this computer's own pages and programs: a web site must not drive the engine through the browser.
+async fn local_only(req: Request, next: Next) -> Response {
+    if is_local(req.headers()) { next.run(req).await } else { StatusCode::FORBIDDEN.into_response() }
+}
+
+fn is_local(headers: &HeaderMap) -> bool {
+    let get = |k| headers.get(k).map(|v| v.to_str().unwrap_or("?"));
+    let host = get(header::HOST);
+    host.is_some_and(|h| matches!(h.rsplit_once(':').map_or(h, |(name, _)| name), "127.0.0.1" | "localhost"))
+        && get(header::ORIGIN).is_none_or(|o| o.strip_prefix("http://") == host)
+}
+
+async fn api(State(app): Shared, UrlPath(name): UrlPath<String>, Json(args): Json<Value>) -> Response {
+    match app.call(&name, args).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+/// Answers when there is something newer than `since`, or after 25 seconds.
+async fn view(State(app): Shared, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+    let since = q.get("since").and_then(|s| s.parse::<u64>().ok());
+    let mut rx = app.view.subscribe();
+    let _ = tokio::time::timeout(Duration::from_secs(25), rx.wait_for(|v| Some(v.rev) != since)).await;
+    let v = rx.borrow().clone();
+    Json(json!({"rev": v.rev, "state": v.state, "plan": v.plan}))
+}
+
+/// Which picture is where: the tree's own index of its texture files.
+async fn art_index(State(app): Shared, UrlPath(tree): UrlPath<String>) -> Response {
+    if !is_plain(&tree) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let index = std::fs::read(app.trees.join(tree).join("tree.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    index.map_or(StatusCode::NOT_FOUND.into_response(), |t| Json(json!({"files": t["ddsCoords"], "classes": t["classes"]})).into_response())
+}
+
+fn is_plain(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// `layer` is a number or "all".
+async fn art_file(State(app): Shared, UrlPath((tree, file, layer, mip)): UrlPath<(String, String, String, usize)>) -> Response {
+    if !is_plain(&tree) || !is_plain(&file) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let path = app.trees.join(tree).join(format!("{file}.dds.zst"));
+    match tokio::task::spawn_blocking(move || art::png(&path, layer.parse().ok(), mip)).await {
+        Ok(Ok(png)) => ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "max-age=604800")], png).into_response(),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn mcp_post(State(app): Shared, Json(msg): Json<Value>) -> Response {
+    match mcp::handle(&app, msg).await {
+        Some(v) => Json(v).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<(), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pob = root.join("../pob2").canonicalize().map_err(|_| "pob2 is missing: run scripts/sync-pob.ps1")?;
+    // LuaJIT and PoB do not take the \\?\ form canonicalize gives
+    let pob = Path::new(pob.to_string_lossy().trim_start_matches(r"\\?\")).to_owned();
+    let port = std::env::var("STUDIO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7788u16);
+    // Bind first: a second copy stops here instead of starting another engine
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| format!("port {port}: {e}"))?;
+    let trees = pob.join("TreeData");
+    let engine = Engine::start(&pob, &root.join("pob-shim"))?;
+    let app = Arc::new(App { engine, view: watch::Sender::new(View::default()), turn: Mutex::new(()), trees });
+    let pob = app.engine.call("version", Value::Null).await?;
+    app.change("new", json!({"class": "Ranger"})).await?;
+    println!("Studio: http://127.0.0.1:{port}  (MCP: /mcp, Path of Building {})", pob["pob"].as_str().unwrap_or("?"));
+    let router = Router::new()
+        .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
+        .route("/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], include_str!("../web/app.js")) }))
+        .route("/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css")], include_str!("../web/style.css")) }))
+        .route("/art/{tree}", get(art_index))
+        .route("/art/{tree}/{file}/{layer}/{mip}", get(art_file))
+        .route("/api/view", get(view))
+        .route("/api/{name}", post(api))
+        .route("/mcp", post(mcp_post))
+        .layer(middleware::from_fn(local_only))
+        .with_state(app);
+    axum::serve(listener, router).await.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn art_names_cannot_leave_the_folder() {
+        assert!(is_plain("1_0") && is_plain("skills_128_128_BC1"));
+        assert!(!is_plain("..") && !is_plain("a/b") && !is_plain("a\\b") && !is_plain("c:") && !is_plain(""));
+    }
+
+    #[test]
+    fn only_local_pages_get_in() {
+        let ok = |host: &str, origin: Option<&str>| {
+            let mut h = HeaderMap::new();
+            h.insert(header::HOST, host.parse().unwrap());
+            if let Some(o) = origin {
+                h.insert(header::ORIGIN, o.parse().unwrap());
+            }
+            is_local(&h)
+        };
+        assert!(ok("127.0.0.1:7788", None));
+        assert!(ok("localhost:7788", Some("http://localhost:7788")));
+        assert!(!ok("127.0.0.1:7788", Some("https://evil.example")));
+        assert!(!ok("127.0.0.1:7788", Some("http://localhost:3000")));
+        assert!(!ok("evil.example:7788", Some("http://evil.example:7788")));
+    }
+}
