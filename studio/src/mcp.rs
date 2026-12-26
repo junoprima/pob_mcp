@@ -10,6 +10,7 @@ const HELP: &str = "The player's build, shown live on the studio web page: what 
 
 fn tools() -> Value {
     let ids = json!({"type": "array", "items": {"type": "integer"}});
+    let texts = json!({"type": "array", "items": {"type": "string"}});
     let attribute = json!({"enum": ["str", "dex", "int"], "description": "For attribute nodes on the way (default str)"});
     let tool = |name: &str, read_only: bool, description: &str, properties: Value, required: Value| {
         json!({"name": name, "description": description,
@@ -34,6 +35,8 @@ fn tools() -> Value {
         tool("studio_uniques", true, "Unique items that fit a slot, ranked by what each does to this build in PoB. A row with 'worse' breaks a defence or requirement. level = level needed.", json!({"slot": {"type": "string"}, "query": {"type": "string", "description": "Name or stat text"}, "goal": {"enum": ["dps", "ehp"]}}), json!(["slot"])),
         tool("studio_item_set", false, "Sets of gear in one build, to compare them: open one (id), copy the open one into a new set (copy), rename (name, with id), or delete one (remove).", json!({"id": {"type": "integer"}, "copy": {"type": "boolean"}, "name": {"type": "string"}, "remove": {"type": "integer"}}), json!([])),
         tool("studio_weapon_set", false, "Holds weapon set 1 or 2 (3 with a passive that grants it). A skill its weapons cannot use stays on the other set: see skill_weapon_set.", json!({"set": {"type": "integer"}}), json!(["set"])),
+        tool("studio_edit_item", true, "Makes or changes an item without touching the build, and computes it in 'slot'. Start from the item in slot, or text, unique, or base (new item). Each list replaces the whole list. Returns 'text': pass it back to change more, and to studio_equip_item to put it on. Mods an item was made with here are chosen by id (studio_item_options); a copied item's mods line by line.", json!({"slot": {"type": "string"}, "text": {"type": "string"}, "unique": {"type": "string"}, "base": {"type": "string"}, "rarity": {"enum": ["NORMAL", "MAGIC", "RARE"]}, "title": {"type": "string"}, "quality": {"type": "integer"}, "mods": texts, "rolls": {"type": "array", "items": {"type": "integer"}, "description": "0 to 100 for each of mods, or for each roll of a unique"}, "sockets": {"type": "integer"}, "runes": texts, "corrupted": {"type": "boolean"}, "corruptions": texts, "keep_lines": ids, "add_mods": texts}), json!([])),
+        tool("studio_item_options", true, "What can go in one place of an item (prefix, suffix, rune, corruption, or mod for a copied item), ranked by what it does to this build. Whether an item with these mods can be found or afforded is not known.", json!({"slot": {"type": "string"}, "kind": {"enum": ["prefix", "suffix", "mod", "rune", "corruption"]}, "index": {"type": "integer", "description": "Which prefix, suffix, socket or corruption, from 1"}, "text": {"type": "string", "description": "The draft; without it, the item in slot"}, "goal": {"enum": ["dps", "ehp"]}}), json!(["slot", "kind"])),
         tool("studio_level", false, "Sets the character's level.", json!({"level": {"type": "integer"}}), json!(["level"])),
         tool("studio_save", false, "Saves the build in builds/ under a new name; never overwrites.", json!({"name": {"type": "string"}}), json!(["name"])),
         tool("studio_undo", false, "Takes back the last change.", json!({}), json!([])),
@@ -62,13 +65,13 @@ pub fn check(name: &str, args: &Value) -> Result<(), String> {
             Some("string") => v.is_string(),
             Some("boolean") => v.is_boolean(),
             Some("integer") => v.is_i64(),
-            Some("array") => v.as_array().is_some_and(|a| a.iter().all(Value::is_i64)),
+            Some("array") => v.as_array().is_some_and(|a| a.iter().all(|x| if want["items"]["type"] == "string" { x.is_string() } else { x.is_i64() })),
             _ if want["enum"].is_array() => want["enum"].as_array().is_some_and(|e| e.contains(v)),
             _ => return Err(format!("There is no argument {key}")),
         };
         if !fits {
             let kind = match want["type"].as_str() {
-                Some("array") => "a list of whole numbers".into(),
+                Some("array") => format!("a list of {}", if want["items"]["type"] == "string" { "texts" } else { "whole numbers" }),
                 Some("integer") => "a whole number".into(),
                 Some(t) => format!("a {t}"),
                 None => format!("one of {}", want["enum"]),

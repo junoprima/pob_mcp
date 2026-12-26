@@ -427,6 +427,8 @@ let slotOpen = null, uT, uN = 0;
 function openSlot(i) {
   slotOpen = i.slot; $("slotTitle").textContent = i.label === "Jewel" ? "Jewel" : slotName(i.slot); $("uq").value = "";
   $("slotNow").replaceChildren(...(i.name ? [el("div", { className: "line now" }, picture(i), el("span", {}, el("b", { className: i.rarity, textContent: i.name }), el("small", { textContent: i.base && i.base !== i.name ? " " + i.base : "" })), el("button", { textContent: "ถอดออก", onclick: () => { $("slotBox").close(); run("กำลังถอด…", async () => { await call("remove_item", { slot: i.slot }); return `ถอด ${i.name} แล้ว`; }); } }))] : [el("p", { textContent: "ช่องนี้ยังว่าง" })]));
+  const slot = i.slot, go = (args) => { $("slotBox").close(); openCraft(slot, args); };
+  $("slotActs").replaceChildren(...(i.name ? [el("button", { textContent: "ปรับแต่งชิ้นนี้", onclick: () => go({}) })] : []), ...(/^(Arm|Leg) /.test(slot) ? [] : [el("button", { textContent: "+ สร้างไอเทมเอง", onclick: () => go(null) })]));
   $("uList").replaceChildren(); $("slotBox").showModal(); findUniques();
 }
 function findUniques() {
@@ -441,6 +443,76 @@ function findUniques() {
     }));
   }).catch((e) => { if (my === uN) $("uNote").textContent = e.message; });
 }
+// ---------- the bench: make an item, or change one; only "ใส่" touches the build
+let D = null, craftSlot = "", pickRun = 0, pickRows = [], pickMake = null, craftN = 0;
+async function edit(args) {
+  const my = ++craftN; $("craft").classList.add("wait");
+  try { const v = await call("edit_item", { slot: craftSlot, ...(D && !args.base ? { text: D.text } : {}), ...args }); if (my === craftN) { D = v; showCraft(); } }
+  catch (e) { if (my === craftN) { if (D) showCraft(); $("craftRows").prepend(el("p", { className: "down", textContent: e.message })); } }
+  finally { if (my === craftN) $("craft").classList.remove("wait"); }
+}
+function openCraft(slot, args) {
+  D = null; craftSlot = slot; $("craftTitle").textContent = `แต่งไอเทม · ${slotName(slot)}`; $("craftCard").replaceChildren(); $("craftRows").replaceChildren(); $("craft").showModal();
+  if (args) { bench(); edit(args); } else pickBase();
+}
+function bench() { pickRun++; $("picker").hidden = true; $("bench").hidden = false; tipAway(); }
+function picker(title, note, back) { tipAway(); $("bench").hidden = true; $("picker").hidden = false; $("pickTitle").textContent = title; $("pickNote").textContent = note; $("pickList").replaceChildren(); $("pickQ").value = ""; $("pickBack").onclick = back || bench; pickRows = []; return ++pickRun; }
+function drawPicks() {
+  const q = $("pickQ").value.trim().toLowerCase(), by = $("pickSort").value, hits = pickRows.filter((r) => `${r.name} ${r.text || ""} ${r.kind || ""}`.toLowerCase().includes(q));
+  if (pickRows[0]?.dps != null) hits.sort((a, b) => b[by] - a[by] || b.dps - a.dps || b.ehp - a.ehp);
+  $("pickList").replaceChildren(...hits.slice(0, 80).map(pickMake)); if (!hits.length) $("pickList").append(el("p", { textContent: "ไม่มีตัวเลือกที่ตรง" })); if (hits.length > 80) $("pickList").append(el("small", { textContent: `แสดง 80 จาก ${hits.length} พิมพ์ค้นหาเพื่อกรอง` }));
+}
+$("pickQ").oninput = drawPicks; $("pickList").addEventListener("scroll", tipAway);
+function pickBase() {
+  const my = picker("เลือก base", "กำลังโหลด…", () => D ? bench() : $("craft").close()); $("pickSort").hidden = true;
+  call("item_bases", { slot: craftSlot }).then((list) => {
+    if (my !== pickRun) return; const held = S.items.find((i) => i.slot === craftSlot)?.type, can = (b) => b.level <= S.level; $("pickNote").textContent = `${list.length} แบบ ตัวที่เลเวลถึงแล้วอยู่ก่อน`;
+    pickRows = list.sort((a, b) => (b.type === held) - (a.type === held) || can(b) - can(a) || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : b.level - a.level));
+    pickMake = (b) => el("button", { onclick: () => { bench(); edit({ base: b.name }); } }, picture({ base: b.name, type: b.type, rarity: "NORMAL" }), el("span", {}, el("b", { textContent: b.name }), el("small", { textContent: b.kind })), el("span", { className: can(b) ? "side" : "side down", textContent: b.level ? "เลเวล " + b.level : "" })); drawPicks();
+  }).catch((e) => { if (my === pickRun) $("pickNote").textContent = e.message; });
+}
+const KINDS = { prefix: "Prefix", suffix: "Suffix", mod: "mod", rune: "rune ในรูที่", corruption: "corruption" };
+function pick(kind, index, use) {
+  const my = picker(`เลือก ${KINDS[kind]}${kind === "mod" || kind === "corruption" ? "" : " " + index}`, "PoB กำลังลองทีละตัว…"); $("pickSort").hidden = false;
+  call("item_options", { slot: craftSlot, text: D.text, kind, index }).then((r) => {
+    if (my !== pickRun) return; $("pickNote").textContent = `${r.total} ตัวเลือก เทียบกับไอเทมตอนนี้${kind === "rune" ? "" : " คิดที่ค่า roll กลาง"}${/fix|mod/.test(kind) ? " tier สูงสุดที่เลเวลนี้ใส่ได้ ปรับได้ทีหลัง" : ""}`; pickRows = r.results;
+    pickMake = (x) => el("button", { className: "nopic", onclick: () => { bench(); use(x); } }, el("span", {}, el("b", { textContent: x.name }), x.text ? el("small", { textContent: x.text }) : "", kind === "mod" ? el("small", { textContent: x.affix }) : "", x.limit ? el("small", { textContent: `จำกัด ${x.limit} อัน (Limited to: ${x.limit})` }) : "", x.worse.some((w) => w !== "EHP") ? el("small", { className: "down", textContent: "แย่ลง: " + x.worse.filter((w) => w !== "EHP").join(", ") }) : "", x.level > S.level ? el("small", { className: "down", textContent: `ต้องเลเวล ${x.level}` }) : ""),
+      el("span", { className: "side" }, ...[["DPS", r.dps, x.dps], ["EHP", r.ehp, x.ehp]].map(([n, a, v]) => el("span", { className: Math.abs(a - v) < .01 ? "" : v > a ? "up" : "down", textContent: `${n} ${Math.abs(a - v) < .01 ? "เท่าเดิม" : pct(a, v)}` })))); drawPicks();
+  }).catch((e) => { if (my === pickRun) $("pickNote").textContent = e.message; });
+}
+function rowOf(text, onpick, clear, extra) {
+  const r = el("div", { className: "modrow" }, el(onpick ? "button" : "span", { className: text ? "mod" : "mod add", textContent: text || "+ เลือก", ...(onpick ? { onclick: onpick } : {}) }), clear ? el("button", { className: "icon", textContent: "✕", ariaLabel: "เอาออก " + text, onclick: clear }) : ""); if (extra) r.append(extra); return r;
+}
+const roll = (value, label, set) => { const o = el("output", { textContent: value + "%" }), e = el("input", { type: "range", min: 0, max: 100, step: 5, value, oninput: () => o.textContent = e.value + "%", onchange: () => set(+e.value) }); e.setAttribute("aria-label", "ค่า roll " + label); return el("label", { className: "roll" }, el("small", { textContent: "roll" }), e, o); };
+function showCraft() {
+  const d = D, at = d.lines.indexOf(""), card = el("div", { className: "itemcard" }); card.dataset.rarity = d.rarity;
+  card.append(el("header", {}, ...d.lines.slice(0, at < 0 ? d.lines.length : at).map((l) => coloured(l, "b"))), el("div", { className: "body" }, ...(at < 0 ? [] : d.lines.slice(at + 1).map((l) => l ? coloured(l) : el("hr")))));
+  const worn = S.items.find((i) => i.slot === craftSlot);
+  $("craftCard").replaceChildren(el("div", { className: "bigpic" }, picture(d)), card, el("div", { className: "effect" }, el("small", { textContent: worn?.name ? `ถ้าใส่แทน ${worn.name}` : "ถ้าใส่ช่องนี้" }), deltas(d.before, d.after)), ...(d.worse.length ? [el("small", { className: "down", textContent: "แย่ลงกว่าเดิม: " + d.worse.join(", ") })] : []),
+    el("button", { className: "main", textContent: "ใส่ช่อง " + slotName(craftSlot), onclick: () => { const { text, name } = d; $("craft").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { text, slot: craftSlot }); return `ใส่ ${name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}`; }); } }));
+  const R = [], head = (t, side) => el("div", { className: "line" }, el("h3", { textContent: t }), side || ""), num = (value, max, label, set) => { const e = el("input", { type: "number", min: 0, max, value, onchange: () => e.value !== "" && set(Math.max(0, Math.min(max, Math.round(+e.value)))) }); e.setAttribute("aria-label", label); return e; };
+  R.push(el("div", { className: "line" }, el("button", { textContent: "เปลี่ยน base", onclick: pickBase }), d.quality != null ? el("label", {}, "Quality ", num(d.quality, 100, "Quality", (quality) => edit({ quality }))) : ""));
+  if (d.crafted) {
+    const all = () => [...d.prefixes, ...d.suffixes].filter((m) => m.id), save = (list) => edit({ mods: list.map((m) => m.id), rolls: list.map((m) => m.roll ?? 50) });
+    for (const [list, kind, name] of [["prefixes", "prefix", "Prefix"], ["suffixes", "suffix", "Suffix"]]) {
+      R.push(head(name)); d[list].forEach((m, k) => {
+        const use = (x) => save([...all().filter((o) => o !== m), { id: x.id, roll: 50 }]); if (!m.id) return R.push(rowOf("", () => pick(kind, k + 1, use)));
+        const t = el("select", { onchange: () => save(all().map((o) => o === m ? { id: t.value, roll: m.roll } : o)) }, ...m.tiers.map((x, i) => el("option", { value: x.id, textContent: `T${i + 1} · ${x.text}` }))); t.value = m.id; t.setAttribute("aria-label", "Tier ของ " + m.text);
+        R.push(rowOf(m.text, () => pick(kind, k + 1, use), () => save(all().filter((o) => o !== m)), el("div", { className: "tune" }, t, m.ranged ? roll(m.roll, m.text, (v) => save(all().map((o) => o === m ? { ...m, roll: v } : o))) : "")));
+      });
+    }
+  } else if (d.rolls.length) { R.push(head("ค่า roll", el("button", { className: "icon", textContent: "เต็มทุกค่า", onclick: () => edit({ rolls: d.rolls.map(() => 100) }) }))); d.rolls.forEach((r, k) => R.push(rowOf(r.text, null, null, roll(r.roll, r.text, (v) => edit({ rolls: d.rolls.map((o, i) => i === k ? v : o.roll) }))))); }
+  if (d.mods.length || (!d.crafted && /MAGIC|RARE/.test(d.rarity))) { const keep = d.mods.map((_, i) => i + 1); R.push(head("Mod บนไอเทม", el("button", { textContent: "+ เพิ่ม mod", onclick: () => pick("mod", 1, (x) => edit({ add_mods: [x.id] })) }))); d.mods.forEach((m, k) => R.push(rowOf(m, null, () => edit({ keep_lines: keep.filter((i) => i !== k + 1) })))); R.push(el("small", { textContent: "ของที่คัดลอกมา PoB ไม่รู้ว่า mod ไหนเป็น Prefix หรือ Suffix จำนวนที่ใส่ได้จริงต้องดูในเกม" })); }
+  if (d.max_sockets) {
+    const names = d.runes.map((r) => r.name), set = (n) => edit({ sockets: n }); R.push(head(`รู ${d.sockets}/${d.max_sockets}`, el("span", { className: "acts" }, el("button", { textContent: "−", ariaLabel: "ลดรู", disabled: !d.sockets, onclick: () => set(d.sockets - 1) }), el("button", { textContent: "+", ariaLabel: "เพิ่มรู", disabled: d.sockets >= d.max_sockets, onclick: () => set(d.sockets + 1) }))));
+    const put = (k, name) => edit({ runes: names.map((n, i) => i === k ? name : n) }); d.runes.forEach((r, k) => { const on = r.name !== "None"; R.push(rowOf(on ? r.name : "", () => pick("rune", k + 1, (x) => put(k, x.id)), on ? () => put(k, "None") : null, r.text ? el("small", { textContent: r.text }) : null)); });
+  }
+  const box = el("input", { type: "checkbox", checked: d.corrupted, onchange: () => edit({ corrupted: box.checked }) }); R.push(head("Corrupted", el("label", { className: "check" }, box, " corrupt แล้ว")));
+  if (d.corrupted && d.can_corrupt) { const had = d.corruptions.map((c) => c.id), fixed = had.some((id) => !id); for (let k = 0; k < 2; k++) { const c = d.corruptions[k]; if (!c && k > d.corruptions.length) break; R.push(fixed ? (c ? rowOf(c.text) : "") : rowOf(c?.text, () => pick("corruption", k + 1, (x) => edit({ corruptions: [...had.filter((_, i) => i !== k), x.id] })), c ? () => edit({ corruptions: had.filter((_, i) => i !== k) }) : null)); } }
+  const scroll = $("craftRows").scrollTop; $("craftRows").replaceChildren(...R.filter(Boolean)); $("craftRows").scrollTop = scroll;
+}
+$("craft").addEventListener("close", () => { if ($("craft").open) return; craftN++; pickRun++; $("craft").classList.remove("wait"); tipAway(); });
+seg("pickSort", "dps"); for (const b of $("pickSort").children) b.addEventListener("click", drawPicks);
 seg("uSort", "dps"); for (const b of $("uSort").children) b.addEventListener("click", findUniques);
 $("uq").oninput = () => { clearTimeout(uT); uT = setTimeout(findUniques, 250); }; $("slotBox").addEventListener("close", () => { uN++; tipAway(); }); $("uList").addEventListener("scroll", tipAway);
 let itemT, itemN = 0;
@@ -450,13 +522,13 @@ $("itemText").oninput = () => {
     try {
       const r = await call("try_item", { text }); if (my !== itemN) return;
       R.append(el("b", { className: r.rarity, textContent: r.name }));
-      for (const s of r.slots.slice(0, 3)) R.append(el("small", { textContent: `${s.label}${s.replaces ? " แทน " + s.replaces : " (ช่องว่าง)"}` }), deltas(r.before, s.after), ...(s.worse.length ? [el("small", { className: "down", textContent: "ทำให้ขาด: " + s.worse.join(", ") })] : []), el("button", { textContent: "ใส่ช่อง " + s.label, onclick: () => run("กำลังใส่…", async () => { await call("equip_item", { text, slot: s.slot }); $("itemText").value = ""; R.replaceChildren(); return "ใส่ " + r.name + " แล้ว"; }) }));
+      for (const s of r.slots.slice(0, 3)) R.append(el("small", { textContent: `${s.label}${s.replaces ? " แทน " + s.replaces : " (ช่องว่าง)"}` }), deltas(r.before, s.after), ...(s.worse.length ? [el("small", { className: "down", textContent: "ทำให้ขาด: " + s.worse.join(", ") })] : []), el("button", { textContent: "ใส่ช่อง " + s.label, onclick: () => run("กำลังใส่…", async () => { await call("equip_item", { text, slot: s.slot }); $("itemText").value = ""; R.replaceChildren(); return "ใส่ " + r.name + " แล้ว"; }) }), el("button", { textContent: "ปรับแต่งก่อนใส่", onclick: () => openCraft(s.slot, { text }) }));
     } catch (e) { if (my === itemN) R.append(el("p", { className: "down", textContent: /cannot read/.test(e.message) ? "PoB อ่านไอเทมนี้ไม่ได้ ต้องคัดลอกจากเกมภาษาอังกฤษ" : e.message })); }
   }, 250);
 };
 
 // ---------- agents: Claude, Codex or any other program that speaks MCP
-const MCP = location.origin + "/mcp", TOOLS = { state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_item: "ลองไอเทม", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", uniques: "ค้นหา Unique", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
+const MCP = location.origin + "/mcp", TOOLS = { state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_item: "ลองไอเทม", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", uniques: "ค้นหา Unique", edit_item: "แต่งไอเทม", item_options: "หา mod/rune", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
 const ago = (ms) => ms < 5e3 ? "เมื่อครู่" : ms < 6e4 ? `${Math.round(ms / 1e3)} วินาทีก่อน` : ms < 36e5 ? `${Math.round(ms / 6e4)} นาทีก่อน` : `${Math.round(ms / 36e5)} ชั่วโมงก่อน`;
 const copyRow = (text) => el("div", { className: "copy" }, el("code", { textContent: text }), el("button", { textContent: "คัดลอก", onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = "คัดลอกแล้ว"; } catch { b.textContent = "คัดลอกไม่ได้"; } setTimeout(() => b.textContent = "คัดลอก", 1500); } }));
 let aiT;

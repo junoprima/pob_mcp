@@ -60,7 +60,7 @@ impl App {
         }
         let _turn = self.turn.lock().await;
         match name {
-            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "uniques" | "item_tip" => self.engine.call(name, args).await,
+            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "uniques" | "item_tip" | "edit_item" | "item_options" | "item_bases" => self.engine.call(name, args).await,
             "plan" => {
                 let plan = self.engine.call(name, args).await?;
                 self.view.send_modify(|v| {

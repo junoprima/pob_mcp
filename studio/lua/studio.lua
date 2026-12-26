@@ -720,15 +720,7 @@ function M.weapon_set(a)
 		build.itemsTab.activeItemSet.weaponSet = a.set
 	end)
 end
--- PoB's own tooltip, colour codes included, and what the build is without the item
-function M.item_tip(a)
-	need()
-	local item, slot
-	if a.unique then item = readItem(a)
-	else
-		for _, s in ipairs(slots()) do if s.slotName == a.slot then slot = s end end
-		item = slot and build.itemsTab.items[slot.selItemId or 0] or fail("There is no item in " .. tostring(a.slot))
-	end
+local function tooltipLines(item, slot)
 	local tab, tip = build.itemsTab, new("Tooltip"):Tooltip()
 	local diff, flavour = tab.showStatDifferences, main.showFlavourText
 	tab.showStatDifferences, main.showFlavourText = false, true
@@ -741,7 +733,18 @@ function M.item_tip(a)
 		elseif not l.text:find("Tip: ", 1, true) then lines[#lines + 1] = l.text end
 	end
 	while lines[#lines] == "" do lines[#lines] = nil end
-	local res = { lines = lines, rarity = item.rarity }
+	return lines
+end
+-- PoB's own tooltip, colour codes included, and what the build is without the item
+function M.item_tip(a)
+	need()
+	local item, slot
+	if a.unique then item = readItem(a)
+	else
+		for _, s in ipairs(slots()) do if s.slotName == a.slot then slot = s end end
+		item = slot and build.itemsTab.items[slot.selItemId or 0] or fail("There is no item in " .. tostring(a.slot))
+	end
+	local res = { lines = tooltipLines(item, slot), rarity = item.rarity }
 	if slot then
 		local calc = build.calcsTab:GetMiscCalculator()
 		res.now, res.without = pick(build.calcsTab.mainOutput), pick(calc({ repSlotName = slot.slotName }))
@@ -774,6 +777,312 @@ function M.uniques(a)
 	local total = #rows
 	for i = total, 61, -1 do rows[i] = nil end
 	return { slot = a.slot, dps = base.CombinedDPS or 0, ehp = base.TotalEHP or 0, total = total, results = rows }
+end
+
+-- ---------- making and changing an item: a draft is PoB's own item text, the build changes only when it is equipped
+local NONE = "None"
+local function slotNamed(name)
+	for _, s in ipairs(slots()) do if s.slotName == name then return s end end
+	fail("There is no slot " .. tostring(name))
+end
+local function newItem(a)
+	local entry
+	for _, list in pairs(build.data.itemBaseLists) do for _, b in ipairs(list) do if b.name:lower() == a.base:lower() then entry = entry or b end end end
+	if not entry then fail("There is no base item named " .. a.base) end
+	local base, item = entry.base, new("Item"):Item()
+	local small = base.flask or base.charm or base.type == "Charm" or base.type == "Prospero's Coin" or base.type == "Transcendent Limb"
+	item.name, item.base, item.baseName, item.charmLimit, item.spiritValue = entry.name, base, entry.name, entry.charmLimit, entry.spiritValue
+	for _, k in ipairs({ "buffModLines", "enchantModLines", "runeModLines", "classRequirementModLines", "implicitModLines", "explicitModLines", "sockets", "runes" }) do item[k] = {} end
+	item.quality = base.quality and 0 or nil
+	if base.socketLimit and (base.weapon or base.armour or base.tags.wand or base.tags.staff or base.tags.sceptre) then
+		for i = 1, base.socketLimit do item.sockets[i] = { group = 0 } end
+		item.itemSocketCount = #item.sockets
+	end
+	item.jewelSocketCount = base.jewelSocketLimit
+	item.rarity = small and a.rarity ~= "NORMAL" and "MAGIC" or a.rarity or "RARE"
+	item.crafted = item.rarity ~= "NORMAL" or nil
+	if item.rarity == "RARE" then item.title = a.title or "New Item" end
+	if base.implicit then
+		local i = 1
+		for line in base.implicit:gmatch("[^\n]+") do
+			local modList, extra = modLib.parseMod(line)
+			item.implicitModLines[i] = { line = line, extra = extra, modList = modList or {}, modTags = base.implicitModTypes and base.implicitModTypes[i] or {} }
+			i = i + 1
+		end
+	end
+	if base.variantList then item.variantList, item.variant, item.baseLines = copyTable(base.variantList, true), 1, {} end
+	if base.type == "Jewel" and base.subType == "Radius" then item.jewelRadiusLabel = "Small" end
+	item:NormaliseQuality()
+	item:BuildAndParseRaw()
+	return item
+end
+local function draftItem(a)
+	if a.base then return newItem(a) end
+	if a.text or a.unique then return readItem(a) end
+	local s = slotNamed(a.slot)
+	local on = build.itemsTab.items[s.selItemId or 0] or fail("The slot " .. a.slot .. " is empty: give base, text or unique")
+	return new("Item"):Item(on:BuildRaw())
+end
+local function copyOf(item) return new("Item"):Item(item:BuildRaw()) end
+local function limitOf(item, list) return item.crafted and (item[list].limit or item.affixLimit / 2) or 0 end
+local function corruptions(item)
+	local out = {}
+	for id, mod in pairs(build.data.itemMods.Corruption) do if mod.type == "Corrupted" and item:GetModSpawnWeight(mod) > 0 then out[id] = mod end end
+	return out
+end
+-- Corruption enchants on the item: PoB keeps their text only, so the mod is found again by it
+local function corruptedWith(item)
+	local out, mods = {}, build.data.itemMods.Corruption
+	for _, l in ipairs(item.enchantModLines) do
+		if not l.line:find("^Allocates ") then
+			local id
+			for k, mod in pairs(mods) do if mod.type == "Corrupted" and mod[1] == l.line and item:GetModSpawnWeight(mod) > 0 then id = k end end
+			out[#out + 1] = { id = id, line = l.line, mod = l }
+		end
+	end
+	return out
+end
+local function setCorruptions(item, ids)
+	local lines, groups = {}, {}
+	if #ids > 2 then fail("An item takes at most 2 corruption enchants") end
+	for _, id in ipairs(ids) do
+		local mod = corruptions(item)[id] or fail("This item cannot get the corruption " .. id)
+		if groups[mod.group] then fail("Two corruptions of the same kind do not go together") end
+		groups[mod.group] = true
+		for i, line in ipairs(mod) do lines[#lines + 1] = { line = (mod.modTags[1] and "{tags:" .. table.concat(mod.modTags, ",") .. "}" or "") .. line, enchant = true, order = mod.statOrder[i] } end
+	end
+	table.sort(lines, function(x, y) return x.order < y.order end)
+	for _, l in ipairs(item.enchantModLines) do if l.line:find("^Allocates ") then lines[#lines + 1] = l end end
+	for _, l in ipairs(lines) do l.order = nil end
+	item.enchantModLines = lines
+	if #ids > 0 then item.corrupted = true end
+	item:BuildAndParseRaw()
+end
+local function maxSockets(item)
+	local base = item.base.socketLimit or 0
+	return base > 0 and math.max(base + (item.corrupted and 1 or 0), item.itemSocketCount or 0) or item.itemSocketCount or 0
+end
+local function setMods(item, ids, rolls)
+	local at, groups = { prefixes = 0, suffixes = 0 }, {}
+	for _, list in ipairs({ "prefixes", "suffixes" }) do for i = 1, limitOf(item, list) do item[list][i] = { modId = NONE } end end
+	for i, id in ipairs(ids) do
+		local mod = item.affixes[id] or fail("There is no mod " .. id .. " for this kind of item")
+		local list = mod.type == "Prefix" and "prefixes" or "suffixes"
+		at[list] = at[list] + 1
+		if at[list] > limitOf(item, list) then fail("Too many " .. list .. ": this item takes " .. limitOf(item, list)) end
+		if groups[mod.group] then fail("An item cannot have two mods of the same kind: " .. mod[1]) end
+		groups[mod.group] = true
+		item[list][at[list]] = { modId = id, range = math.max(0, math.min(100, rolls and rolls[i] or 50)) / 100 }
+	end
+	-- Judged with the other mods on, as some open the way for others
+	local tags = {}
+	for id in pairs(item.affixes) do for _, have in ipairs(ids) do if id == have then for _, t in ipairs(item.affixes[id].tags or {}) do tags[t] = true end end end end
+	for _, id in ipairs(ids) do if item:GetModSpawnWeight(item.affixes[id], tags) <= 0 then fail("This base cannot have " .. item.affixes[id][1]) end end
+	item:Craft()
+end
+local function modText(mod, range)
+	local out, ranges = {}, itemLib.getModLineRanges(mod, range or 0.5)
+	for i, line in ipairs(mod) do out[i] = clean(itemLib.applyRange(line, ranges[i])) end
+	return table.concat(out, " / ")
+end
+local function percent(range) return math.floor(100 * math.max(0, math.min(1, type(range) == "table" and range[1] or range or 0.5)) + 0.5) end
+-- Mods that differ only in strength are one choice with tiers, the strongest first
+local function series(item, id)
+	local own, out = item.affixes[id], {}
+	for k, mod in pairs(item.affixes) do
+		if mod.type == own.type and mod.group == own.group and tableDeepEquals(mod.statOrder, own.statOrder) and item:GetModSpawnWeight(mod) > 0 then out[#out + 1] = { id = k, level = mod.level, text = clean(table.concat(mod, " / ")) } end
+	end
+	table.sort(out, function(x, y) if x.level ~= y.level then return x.level > y.level end return x.id > y.id end)
+	return array(out)
+end
+local function describeDraft(item, slot)
+	local res = { text = item:BuildRaw(), name = clean(item.title or item.name), base = item.baseName, type = item.type, rarity = item.rarity, lines = tooltipLines(item, slot), crafted = item.crafted or false,
+		quality = item.base.quality and item.quality or nil, level = item.requirements and item.requirements.level or 0, sockets = item.itemSocketCount or 0, max_sockets = maxSockets(item), runes = array({}), corrupted = item.corrupted or false,
+		corruptions = array({}), can_corrupt = next(corruptions(item)) ~= nil, prefixes = array({}), suffixes = array({}), rolls = array({}), mods = array({}) }
+	for i = 1, res.sockets do
+		local n, text = item.runes[i] or NONE, nil
+		for _, r in ipairs(n ~= NONE and build.itemsTab:GetValidRunesForItem(item) or {}) do if r.name == n then text = clean(table.concat(r.lines, " / ")) end end
+		res.runes[i] = { name = n, text = text }
+	end
+	for i, c in ipairs(corruptedWith(item)) do res.corruptions[i] = { id = c.id, text = clean(itemLib.applyRange(c.line, c.mod.range or 0.5, c.mod.valueScalar)) } end
+	if item.crafted then
+		for _, list in ipairs({ "prefixes", "suffixes" }) do
+			for i = 1, limitOf(item, list) do
+				local x = item[list][i]
+				local mod = x and item.affixes[x.modId]
+				res[list][i] = mod and { id = x.modId, roll = percent(x.range), text = modText(mod, x.range), ranged = table.concat(mod, " "):find("%(%-?[%d%.]+%-%-?[%d%.]+%)") ~= nil, tiers = series(item, x.modId) } or { }
+			end
+		end
+	else
+		for i, l in ipairs(item.rangeLineList or {}) do res.rolls[i] = { roll = percent(l.range), text = clean(itemLib.applyRange(l.line, l.range or 0.5, l.valueScalar)), range = clean(l.line) } end
+		if item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" then for i, l in ipairs(item.explicitModLines) do res.mods[i] = clean(itemLib.applyRange(l.line, l.range or 0.5, l.valueScalar)) end end
+	end
+	if slot then
+		local base, calc = pick(build.calcsTab.mainOutput), build.calcsTab:GetMiscCalculator()
+		res.slot, res.before, res.after = slot.slotName, base, pick(calc({ repSlotName = slot.slotName, repItem = item }))
+		res.worse = broken(res.after, base)
+	end
+	return res
+end
+
+function M.edit_item(a)
+	need()
+	local item, slot = draftItem(a), a.slot and slotNamed(a.slot) or nil
+	if slot and not build.itemsTab:IsItemValidForSlot(item, slot.slotName) then fail("This item does not fit " .. slot.slotName) end
+	if a.quality then
+		if not item.base.quality then fail("This item has no quality") end
+		item.quality = math.max(0, math.min(100, a.quality)); item:BuildAndParseRaw()
+	end
+	if a.corrupted ~= nil then
+		if a.corrupted == false then
+			if #corruptedWith(item) > 0 then setCorruptions(item, {}) end
+			item.itemSocketCount = math.min(item.itemSocketCount or 0, math.max(item.base.socketLimit or 0, 0))
+		end
+		item.corrupted = a.corrupted or nil
+		item:UpdateRunes(); item:BuildAndParseRaw()
+	end
+	if a.corruptions then setCorruptions(item, a.corruptions) end
+	if a.sockets then
+		if a.sockets < 0 or a.sockets > maxSockets(item) then fail("This item takes at most " .. maxSockets(item) .. " sockets" .. (item.corrupted and "" or ", one more when corrupted")) end
+		item.itemSocketCount = a.sockets
+		for i = #item.runes, a.sockets + 1, -1 do item.runes[i] = nil end
+		item:UpdateRunes(); item:BuildAndParseRaw()
+	end
+	if a.runes then
+		if #a.runes > (item.itemSocketCount or 0) then fail("This item has " .. (item.itemSocketCount or 0) .. " sockets") end
+		local known = {}
+		for _, r in ipairs(build.itemsTab:GetValidRunesForItem(item)) do known[r.name:lower()] = r end
+		local used = {}
+		for i = 1, item.itemSocketCount or 0 do
+			local n = a.runes[i] or NONE
+			local r = known[n:lower()] or fail(n .. " does not go into this item")
+			used[r.name] = (used[r.name] or 0) + 1
+			if r.limit and used[r.name] > r.limit then fail(r.name .. " is limited to " .. r.limit) end
+			item.runes[i] = r.name
+		end
+		item:UpdateRunes(); item:BuildAndParseRaw()
+	end
+	if a.mods then
+		if not item.crafted then fail("Only an item made here from a base has mods to choose. Use keep_lines and add_mods on this one") end
+		setMods(item, a.mods, a.rolls)
+	elseif a.rolls then
+		if item.crafted then fail("Give mods together with rolls") end
+		for i, l in ipairs(item.rangeLineList or {}) do if a.rolls[i] then l.range = math.max(0, math.min(100, a.rolls[i])) / 100 end end
+		item:BuildAndParseRaw()
+	end
+	if a.keep_lines or a.add_mods then
+		if item.crafted or item.rarity == "UNIQUE" or item.rarity == "RELIC" then fail("Only the mods of a copied magic or rare item can be changed line by line") end
+		if a.keep_lines then
+			local kept = {}
+			for _, i in ipairs(a.keep_lines) do kept[#kept + 1] = item.explicitModLines[i] or fail("There is no mod line " .. i) end
+			item.explicitModLines = kept
+		end
+		for _, id in ipairs(a.add_mods or {}) do
+			local mod = item.affixes and item.affixes[id] or fail("There is no mod " .. id .. " for this kind of item")
+			for _, line in ipairs(mod) do item.explicitModLines[#item.explicitModLines + 1] = { line = itemLib.applyRange(line, 0.5), modTags = mod.modTags or {} } end
+		end
+		item:BuildAndParseRaw()
+	end
+	return describeDraft(item, slot)
+end
+
+-- What could go in one place of a draft (a prefix, suffix, socket or corruption), by what it does to the build
+function M.item_options(a)
+	need()
+	local slot, kind, item = slotNamed(a.slot), a.kind, draftItem(a)
+	local at, calc = a.index or 1, build.calcsTab:GetMiscCalculator()
+	local function measure(it) return pick(calc({ repSlotName = slot.slotName, repItem = it })) end
+	local now, rows = measure(item), array({})
+	local function row(name, text, it, more)
+		local ok, p = pcall(measure, it)
+		if not ok then return end
+		local r = more or {}
+		r.name, r.text, r.dps, r.ehp, r.worse = name, text, p.CombinedDPS or 0, p.TotalEHP or 0, broken(p, pick(build.calcsTab.mainOutput))
+		rows[#rows + 1] = r
+	end
+	if kind == "rune" then
+		if at > (item.itemSocketCount or 0) then fail("This item has no socket " .. at) end
+		for _, r in ipairs(build.itemsTab:GetValidRunesForItem(item)) do
+			local used = 0
+			for i = 1, item.itemSocketCount do if i ~= at and item.runes[i] == r.name then used = used + 1 end end
+			if r.name ~= NONE and not (r.limit and used >= r.limit) then
+				local it = copyOf(item)
+				for i = 1, it.itemSocketCount do it.runes[i] = it.runes[i] or NONE end
+				it.runes[at] = r.name
+				it:UpdateRunes(); it:BuildAndParseRaw()
+				row(r.name, clean(table.concat(r.lines, " / ")), it, { id = r.name, level = r.req, limit = r.limit })
+			end
+		end
+	elseif kind == "corruption" then
+		local have = {}
+		for i, c in ipairs(corruptedWith(item)) do if i ~= at and c.id then have[#have + 1] = c.id end end
+		local taken = {}
+		for _, id in ipairs(have) do taken[build.data.itemMods.Corruption[id].group] = true end
+		for id, mod in pairs(corruptions(item)) do
+			if not taken[mod.group] then
+				local it, ids = copyOf(item), { id }
+				for _, h in ipairs(have) do ids[#ids + 1] = h end
+				setCorruptions(it, ids)
+				row(modText(mod), nil, it, { id = id, level = mod.level })
+			end
+		end
+	elseif kind == "prefix" or kind == "suffix" or kind == "mod" then
+		if kind == "mod" and item.crafted or kind ~= "mod" and not item.crafted then fail(item.crafted and "Choose prefix or suffix" or "Choose mod: this item was not made here") end
+		if not item.affixes then fail("PoB has no mods for this kind of item") end
+		local list, groups, tags = kind == "prefix" and "prefixes" or "suffixes", {}, {}
+		if kind ~= "mod" then
+			if at < 1 or at > limitOf(item, list) then fail("This item takes " .. limitOf(item, list) .. " " .. list) end
+			for _, l in ipairs({ "prefixes", "suffixes" }) do
+				for i = 1, limitOf(item, l) do
+					local mod = (l ~= list or i ~= at) and item.affixes[item[l][i] and item[l][i].modId]
+					if mod then groups[mod.group] = true; for _, t in ipairs(mod.tags or {}) do tags[t] = true end end
+				end
+			end
+		end
+		-- One row for each kind of mod, tried with the best tier this character's level can wear, at a middle roll
+		local found, there = {}, {}
+		local function shape(line) return (clean(line):gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#"):gsub("%d[%d%.]*", "#")) end
+		if kind == "mod" then for _, l in ipairs(item.explicitModLines) do there[shape(l.line)] = true end end
+		for id, mod in pairs(item.affixes) do
+			if (kind == "mod" and (mod.type == "Prefix" or mod.type == "Suffix") or mod.type:lower() == kind) and not groups[mod.group] and not (#mod == 1 and there[shape(mod[1])]) and item:GetModSpawnWeight(mod, tags) > 0 then
+				local key = mod.type .. ":" .. tostring(mod.group) .. ":" .. table.concat(mod.statOrder or {}, ",")
+				local wear, old = math.floor(mod.level * 0.8) <= build.characterLevel, found[key]
+				if not old or (wear and not old.wear) or (wear == old.wear and (wear and mod.level > old.mod.level or not wear and mod.level < old.mod.level)) or (wear == old.wear and mod.level == old.mod.level and id > old.id) then found[key] = { id = id, mod = mod, wear = wear } end
+			end
+		end
+		for _, f in pairs(found) do
+			local it = copyOf(item)
+			if kind == "mod" then
+				for _, line in ipairs(f.mod) do it.explicitModLines[#it.explicitModLines + 1] = { line = itemLib.applyRange(line, 0.5), modTags = f.mod.modTags or {} } end
+				it:BuildAndParseRaw()
+			else
+				it[list][at] = { modId = f.id, range = 0.5 }
+				it:Craft()
+			end
+			row(modText(f.mod), nil, it, { id = f.id, level = math.floor(f.mod.level * 0.8), affix = f.mod.type })
+		end
+	else fail("kind is prefix, suffix, mod, rune or corruption") end
+	local by, second = a.goal == "ehp" and "ehp" or "dps", a.goal == "ehp" and "dps" or "ehp"
+	table.sort(rows, function(x, y)
+		if x[by] ~= y[by] then return x[by] > y[by] end
+		if x[second] ~= y[second] then return x[second] > y[second] end
+		return x.name < y.name
+	end)
+	return { slot = a.slot, kind = kind, index = at, dps = now.CombinedDPS or 0, ehp = now.TotalEHP or 0, total = #rows, results = rows }
+end
+
+function M.item_bases(a)
+	need()
+	local slot, out, seen = slotNamed(a.slot), array({}), {}
+	for kind, list in pairs(build.data.itemBaseLists) do
+		for _, b in ipairs(list) do
+			local try = { base = b.base, type = b.base.type, baseName = b.name, name = b.name, rarity = "RARE" }
+			local ok, fine = pcall(build.itemsTab.IsItemValidForSlot, build.itemsTab, try, slot.slotName)
+			if ok and fine and not seen[b.name] then seen[b.name] = true; out[#out + 1] = { name = b.name, kind = kind, type = b.base.type, level = b.base.req and b.base.req.level or 0 } end
+		end
+	end
+	table.sort(out, function(x, y) if x.kind ~= y.kind then return x.kind < y.kind end if x.level ~= y.level then return x.level > y.level end return x.name < y.name end)
+	return out
 end
 function M.level(a)
 	return change(function() build.characterLevel = math.max(1, math.min(100, math.floor(tonumber(a.level) or 1))); build.characterLevelAutoMode = false end)

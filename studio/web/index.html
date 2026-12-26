@@ -49,8 +49,13 @@
 </dialog>
 <dialog id="suggest"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="suggestTitle"></h2><p id="suggestSub"></p><div id="suggestList"></div></dialog>
 <dialog id="slotBox"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="slotTitle"></h2><div id="slotNow"></div>
+  <div class="acts" id="slotActs"></div>
   <div class="pair wide"><input id="uq" type="search" placeholder="ค้นหา Unique ด้วยชื่อหรือ mod เช่น maximum Life" aria-label="ค้นหา Unique" autocomplete="off"><div class="seg small" id="uSort" role="radiogroup" aria-label="เรียงตาม"><button data-v="dps">ดาเมจ</button><button data-v="ehp">ความอึด</button></div></div>
   <p id="uNote"></p><div id="uList"></div></dialog>
+<dialog id="craft"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="craftTitle"></h2>
+  <div id="bench"><div id="craftCard"></div><div id="craftRows"></div></div>
+  <div id="picker" hidden><div class="line"><h3 id="pickTitle"></h3><button id="pickBack">← กลับ</button></div>
+    <div class="pair wide"><input id="pickQ" type="search" placeholder="ค้นหา" aria-label="ค้นหาตัวเลือก" autocomplete="off"><div class="seg small" id="pickSort" role="radiogroup" aria-label="เรียงตาม"><button data-v="dps">ดาเมจ</button><button data-v="ehp">ความอึด</button></div></div><p id="pickNote"></p><div id="pickList"></div></div></dialog>
 <dialog id="ai"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>เชื่อมต่อ AI</h2>
   <p>ต่อ Claude หรือ Codex เข้ากับหน้านี้ แล้วพิมพ์สั่งในแชทของโปรแกรมนั้น ผลจะขึ้นบนผังทันที</p>
   <div id="aiState"></div>
