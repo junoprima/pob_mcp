@@ -30,7 +30,7 @@ test("a plan shows the conditions, and with only_sure takes no passive that rest
   await noSpender(); await s.tool("studio_main_skill", { group: 4 }); const was = await xml(), args = { goal: "dps", points: 12, seconds: 5 };
   const p = await s.tool("studio_plan", args); assert.ok(p.add.length > 0, p.note);
   for (const n of [...p.add_nodes, ...p.remove_nodes, ...p.steps]) assert.ok(Array.isArray(n.conditions), n.name);
-  assert.deepEqual(p.uncertain, p.add_nodes.filter(shaky).map((n) => n.id)); assert.ok(p.uncertain.length > 0, "the test needs a plan with an unsure passive");
+  assert.deepEqual(p.uncertain, p.add_nodes.filter(shaky).map((n) => n.id)); assert.ok(p.uncertain.length > 0, `the test needs a plan with an unsure passive: ${JSON.stringify({ note: p.note, dps: [p.before.CombinedDPS, p.after.CombinedDPS], add: p.add_nodes.map((n) => [n.name, n.conditions]) })}`);
   const q = await s.tool("studio_plan", { ...args, only_sure: true }); assert.equal(q.only_sure, true); assert.ok(q.add.length > 0, q.note);
   assert.deepEqual(q.uncertain, []); assert.ok(!q.add_nodes.some(shaky)); assert.ok(q.left_out.length > 0 && q.left_out.every(shaky)); assert.ok(q.after.CombinedDPS > q.before.CombinedDPS);
   assert.equal(await xml(), was);

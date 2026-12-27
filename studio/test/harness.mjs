@@ -20,6 +20,10 @@ export async function start() {
   const child = spawn(path.join(home, "studio.exe"), ["--no-open"], { env: { ...process.env, STUDIO_PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
   await new Promise((ok, bad) => { let out = ""; const see = (d) => { out += d; if (out.includes("(MCP:")) ok(); }; child.stdout.on("data", see); child.stderr.on("data", see); child.on("exit", () => bad(new Error("studio stopped: " + out))); });
 
+  // A studio that dies in the middle of a test says how
+  let stopping = false, said = ""; child.stderr.on("data", (d) => { said = (said + d).slice(-2000); });
+  child.on("exit", (code, signal) => { if (!stopping) console.error(`studio died by itself: code ${code}, signal ${signal}\n${said}`); });
+
   const url = `http://127.0.0.1:${port}`;
   const post = (p, body, headers = {}) => fetch(url + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   const api = async (name, args = {}) => { const v = await (await post("/api/" + name, args)).json(); if (v.error) throw new Error(v.error); return v; };
@@ -27,6 +31,7 @@ export async function start() {
   const tool = async (name, args = {}) => { const r = await mcp("tools/call", { name, arguments: args }); if (r.isError) throw new Error(r.content[0].text); return JSON.parse(r.content[0].text); };
   const view = async () => (await fetch(url + "/api/view")).json();
   const stop = async () => {
+    stopping = true;
     const gone = new Promise((ok) => child.on("exit", ok));
     child.kill(); await gone;
     fs.unlinkSync(path.join(home, "pob2")); // the link only, before anything is deleted recursively

@@ -8,7 +8,7 @@
 <header id="who" class="glass">
   <img id="face" alt="" src="data:,"><div><h1 id="title">PoE2 Studio</h1><p id="sub"></p><p id="data"></p><button id="oldTree" hidden></button>
   <div id="pts" role="img"><i></i></div></div>
-  <button id="openBtn">เปิดบิลด์</button><button id="aiBtn"><i id="aiDot"></i>เชื่อมต่อ AI</button>
+  <button id="openBtn">เปิดบิลด์</button><button id="aiBtn"><i id="aiDot"></i>เชื่อมต่อ AI</button><button id="lang"></button>
 </header>
 
 <nav id="tools" aria-label="เครื่องมือ" class="glass">
@@ -38,7 +38,7 @@
     <form id="newSkill" class="pair"><input id="skillName" list="skills" placeholder="เพิ่มสกิล เช่น Spark" aria-label="ชื่อสกิลที่จะเพิ่ม"><button>เพิ่ม</button></form><datalist id="skills"></datalist></section>
   <section id="items" role="tabpanel" aria-labelledby="tabItems" data-tab="items">
     <div id="itemSets" role="group" aria-label="เซ็ตของ"></div>
-    <div id="doll"></div><div id="bits"></div><div id="arms" role="group" aria-label="อาวุธทุกเซ็ต"></div><div id="handNote" role="status"></div><div id="affinity"></div><p id="charmNote" hidden></p><div id="emptyNote" hidden><p>บิลด์นี้ไม่ได้ใส่ขวดและ Charm กดที่ช่องเพื่อเลือกเอง หรือดึงจากบิลด์ที่เซฟไว้ ถ้าในเกมใส่อยู่ ลองคัดลอกโค้ดมาวางใหม่</p><form id="fromSaved" class="pair wide" hidden><select id="savedFrom" aria-label="บิลด์ที่จะดึงขวดและ Charm มา"></select><button>ดึงมาใส่</button></form></div><p id="wsNote" hidden></p>
+    <div id="doll"></div><h3 id="bitsHead" hidden></h3><div id="bits"></div><div id="arms" role="group" aria-label="อาวุธทุกเซ็ต"></div><div id="handNote" role="status"></div><div id="affinity"></div><p id="charmNote" hidden></p><div id="emptyNote" hidden><p>บิลด์นี้ไม่ได้ใส่ขวดและ Charm กดที่ช่องเพื่อเลือกเอง หรือดึงจากบิลด์ที่เซฟไว้ ถ้าในเกมใส่อยู่ ลองคัดลอกโค้ดมาวางใหม่</p><form id="fromSaved" class="pair wide" hidden><select id="savedFrom" aria-label="บิลด์ที่จะดึงขวดและ Charm มา"></select><button>ดึงมาใส่</button></form></div><p id="wsNote" hidden></p>
     <h2>ลองไอเทมก่อนใส่</h2><textarea id="itemText" aria-label="ข้อความไอเทม" placeholder="ในเกมภาษาอังกฤษ ชี้ไอเทมแล้วกด Ctrl+C นำมาวางตรงนี้"></textarea><div id="itemResult"></div></section>
 </aside>
 
@@ -46,10 +46,13 @@
 <div id="msg" class="glass" role="status" hidden></div>
 
 <dialog id="open"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form>
-  <h2>เปิดบิลด์ของคุณ</h2><p>ใน Path of Building ไปที่ Import/Export Build กด Generate แล้ว Copy นำมาวางตรงนี้</p>
-  <textarea id="code" aria-label="โค้ด PoB" placeholder="วางโค้ด PoB"></textarea><p id="codeNote" role="status" hidden></p><button id="load" class="main">เปิดโค้ดนี้</button>
-  <div id="savedBox" hidden><h3>บิลด์ที่เซฟไว้</h3><div id="saved"></div></div>
-  <div class="line fresh"><h3 id="classTitle">หรือเริ่มจากบิลด์เปล่า</h3><label>เลเวล <input id="level" type="number" min="1" max="100" value="90"></label></div><div id="classes"></div>
+  <h2>เปิดบิลด์</h2>
+  <div class="seg" id="openTab" role="tablist" aria-label="เปิดบิลด์จากไหน"><button id="tabSaved" data-v="saved" aria-controls="openSaved">บิลด์ที่เซฟไว้</button><button id="tabPob" data-v="pob" aria-controls="openPob">บิลด์ใน PoB</button><button id="tabCode" data-v="code" aria-controls="openCode">วางโค้ด PoB</button><button id="tabNew" data-v="new" aria-controls="openNew">เริ่มบิลด์ใหม่</button></div>
+  <section id="openSaved" role="tabpanel" aria-labelledby="tabSaved"><div class="acts" id="savedActs"><button id="addOpen">+ เซฟบิลด์ที่เปิดอยู่</button><button id="addNew">+ เริ่มบิลด์ใหม่</button></div><input id="savedQ" type="search" placeholder="ค้นหาชื่อ อาชีพ สกิล หรือของ" aria-label="ค้นหาบิลด์ที่เซฟไว้" autocomplete="off"><p id="savedNote" role="status"></p><div id="saved" class="builds"></div></section>
+  <section id="openPob" role="tabpanel" aria-labelledby="tabPob"><details id="gggHow"><summary>ดึงตัวละครจากบัญชี GGG ของคุณ</summary><ol><li>เปิด Path of Building แล้วเปิดบิลด์ไหนก็ได้ ไปที่ Import/Export Build</li><li>กด Authorize with Path of Exile แล้วล็อกอินในเบราว์เซอร์</li><li>เลือกตัวละคร กด Import ทั้ง Passive Tree and Jewels และ Items and Skills</li><li>กด Save ใน PoB แล้วกลับมาหน้านี้ กดแท็บนี้อีกครั้ง</li></ol><small>Studio ไม่เห็นรหัสผ่านหรือการล็อกอินของคุณ อ่านแค่ไฟล์บิลด์ที่ PoB เซฟไว้ และไม่แก้ไฟล์พวกนั้น</small></details><p id="pobNote" role="status"></p><div id="pobSaved" class="builds"></div></section>
+  <section id="openCode" role="tabpanel" aria-labelledby="tabCode"><p>ใน Path of Building ไปที่ Import/Export Build กด Generate แล้ว Copy นำมาวางตรงนี้</p>
+  <textarea id="code" aria-label="โค้ด PoB" placeholder="วางโค้ด PoB"></textarea><p id="codeNote" role="status" hidden></p><button id="load" class="main">เปิดโค้ดนี้</button></section>
+  <section id="openNew" role="tabpanel" aria-labelledby="tabNew"><div class="line fresh"><h3 id="classTitle">เลือกอาชีพ</h3><label>เลเวล <input id="level" type="number" min="1" max="100" value="90"></label></div><div id="classes"></div></section>
 </dialog>
 <dialog id="suggest"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="suggestTitle"></h2><div class="seg small" id="gemMode" role="radiogroup" aria-label="ใช้กับอะไร"><button data-v="boss">บอส</button><button data-v="farm">ฟาร์ม</button></div><p id="suggestSub"></p><div id="suggestList"></div></dialog>
 <dialog id="inspect"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="inspectTitle"></h2><p id="inspectSub"></p><div id="inspectBody"></div></dialog>
@@ -77,5 +80,5 @@
   <h3>วิธีต่อ</h3><div id="aiHow"></div>
   <h3>ลองพิมพ์ในแชท</h3><div id="aiTry"></div>
   <h3>AI ทำอะไรไปบ้าง</h3><div id="aiLog"></div></dialog>
-<dialog id="saveBox"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>เซฟบิลด์</h2><p>เก็บในโฟลเดอร์ builds เปิดด้วย PoB ได้ ชื่อซ้ำจะเติมเลขให้ ไม่ทับของเดิม</p><form id="saveForm" class="pair"><input id="saveName" aria-label="ชื่อบิลด์" maxlength="80"><button class="main">เซฟ</button></form></dialog>
+<dialog id="saveBox"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>เซฟบิลด์</h2><p>เก็บในโฟลเดอร์ builds เปิดด้วย PoB ได้ ชื่อซ้ำจะเติมเลขให้ ไม่ทับของเดิม</p><div id="saveCard"></div><form id="saveForm" class="pair"><input id="saveName" aria-label="ชื่อบิลด์" maxlength="80"><button class="main">เซฟ</button></form></dialog>
 <script src="/app.js"></script></body></html>

@@ -4,6 +4,7 @@ mod engine;
 mod mcp;
 mod pictures;
 mod store;
+mod words;
 
 use axum::body::Bytes;
 use axum::extract::{Path as UrlPath, Query, Request, State};
@@ -87,6 +88,23 @@ impl App {
             }
             "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "equip_timeless" | "equip_spectrum" | "remove_item" | "move_jewels" | "item_set" | "weapon_set" | "level" | "convert_tree" | "attribute" | "config" => self.change(name, args).await,
             "builds" => Ok(self.store.list()),
+            "build_cards" => Ok(self.store.cards()),
+            // For the page only: agents have no tool for these
+            "remove_build" => Ok(json!({"removed": self.store.remove(args["name"].as_str().unwrap_or(""))?})),
+            "restore_build" => Ok(json!({"name": self.store.restore(args["removed"].as_str().unwrap_or(""))?})),
+            "rename_build" => {
+                let (old, new) = (args["name"].as_str().unwrap_or(""), self.store.rename(args["name"].as_str().unwrap_or(""), args["to"].as_str().unwrap_or(""))?);
+                if self.view.borrow().state["name"] == old {
+                    self.change("rename", json!({"name": new})).await?;
+                }
+                Ok(json!({"name": new}))
+            }
+            "pob_builds" => Ok(self.store.their_cards()),
+            "open_pob_build" => {
+                let name = args["name"].as_str().unwrap_or("");
+                let xml = self.store.read_theirs(name)?;
+                self.change("load", json!({"xml": xml, "name": name.rsplit('/').next()})).await
+            }
             "reports" => Ok(self.store.reports()),
             "open_saved" => {
                 let name = args["name"].as_str().unwrap_or("");
@@ -311,8 +329,8 @@ async fn run() -> Result<(), String> {
         println!("เปิดหน้าต่างนี้ค้างไว้ระหว่างใช้งาน ปิดหน้าต่างเมื่อเลิกใช้");
     }
     let router = Router::new()
-        .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
-        .route("/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], include_str!("../web/app.js")) }))
+        .route("/", get(|h: HeaderMap| async move { ([(header::CACHE_CONTROL, "no-store")], Html(words::page(&h))) }))
+        .route("/app.js", get(|h: HeaderMap| async move { ([(header::CONTENT_TYPE, "text/javascript"), (header::CACHE_CONTROL, "no-store")], words::script(&h)) }))
         .route("/style.css", get(|| async { ([(header::CONTENT_TYPE, "text/css")], include_str!("../web/style.css")) }))
         .route("/art/{tree}", get(art_index))
         .route("/art/{tree}/{file}/{layer}/{mip}", get(art_file))

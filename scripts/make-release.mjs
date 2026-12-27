@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const repo = path.join(import.meta.dirname, "..");
-const PARTS = ["poe2db", "report", "vendor/pob-verdict", "studio/pob-shim", "studio/lua/LICENSE-pob-verdict", "scripts/find-pob.ps1", "scripts/sync-pob.ps1", "scripts/setup.ps1", ".claude/commands", "AGENTS.md", "CLAUDE.md", "package.json", "package-lock.json"];
+const PARTS = ["poe2db", "report", "vendor/pob-verdict", "studio/pob-shim", "studio/lua/LICENSE-pob-verdict", "scripts/find-pob.ps1", "scripts/pob-builds.ps1", "scripts/sync-pob.ps1", "scripts/setup.ps1", ".claude/commands", "AGENTS.md", "CLAUDE.md", "package.json", "package-lock.json"];
 const read = (f) => fs.readFileSync(path.join(repo, f), "utf8");
 // Every replacement must hit: a changed source file stops the release instead of shipping this computer's paths
 function swap(text, pairs) {

@@ -1,5 +1,6 @@
 "use strict";
 const $ = (id) => document.getElementById(id), C = $("c"), g = C.getContext("2d");
+const ENGLISH = document.documentElement.lang === "en", LOCALE = ENGLISH ? "en-GB" : "th-TH";
 const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
 const GOLD = "#e0b566", ADD = "#3fe0ff", REM = "#ffa13d", SETS = { 1: "#ff5548", 2: "#45d95c", 3: "#8f8bff" }; // the game's own: red, green, blue-violet
 let nodes = new Map(), links = [], near = new Map(), treeId = null, quiet = null, art = null;
@@ -36,10 +37,10 @@ async function call(name, args = {}) {
 }
 let msgT;
 function say(text, kind = "") { clearTimeout(msgT); $("msg").textContent = text || ""; $("msg").className = "glass " + kind; $("msg").hidden = !text; if (text && kind !== "wait") msgT = setTimeout(() => $("msg").hidden = true, kind === "bad" ? 9000 : 4000); }
-async function run(text, f) {
+async function run(text, f, wait = 350) {
   if (busy) return say("ยังคำนวณอยู่ รอให้เสร็จก่อนนะครับ", "wait");
   busy = true; mine++;
-  const t = setTimeout(() => say(text, "wait"), 350);
+  const t = setTimeout(() => say(text, "wait"), wait);
   try { const done = await f(); clearTimeout(t); say(done); } catch (e) { clearTimeout(t); say(e.message, "bad"); }
   busy = false; setTimeout(() => mine--, 400);
 }
@@ -131,7 +132,6 @@ function order(ids, base) { // the order the animation lights them in: outwards 
 let view = { x: 0, y: 0, k: .05 }, move = null, last = 0, raf = 0;
 const size = () => ({ w: C.clientWidth, h: C.clientHeight, cx: innerWidth > 820 ? (C.clientWidth - 368) / 2 : C.clientWidth / 2, cy: C.clientHeight / 2 });
 const world = (px, py) => { const s = size(); return { x: (px - s.cx) / view.k + view.x, y: (py - s.cy) / view.k + view.y }; };
-const screen = (n) => { const s = size(); return { x: (n.x - view.x) * view.k + s.cx, y: (n.y - view.y) * view.k + s.cy }; };
 const clampK = (k) => Math.min(1.3, Math.max(.014, k));
 function fly(x, y, k) { if (calm) { view = { x, y, k: clampK(k) }; move = null; } else move = { fly: 1, x, y, k: clampK(k), from: { ...view }, t: performance.now() }; draw(); }
 function frame(list, pad = 900, most = .4) { if (held) unpin();
@@ -210,6 +210,16 @@ function paint(now) {
     g.globalAlpha = 1;
     if (t && now >= t && now - t < 700 && !calm) { const p = (now - t) / 700; g.beginPath(); g.arc(n.x, n.y, f * (1 + p * 2.6), 0, 7); g.strokeStyle = `rgba(255,214,130,${(1 - p) * .8})`; g.lineWidth = 16 * (1 - p); g.stroke(); born.set(n.id, t); again = true; }
     if (foundSet.has(n.id) || hover === n || spot === n.id) { g.beginPath(); g.arc(n.x, n.y, Math.max(f * 1.22, 6 / k), 0, 7); g.strokeStyle = hover === n || spot === n.id ? "#fff" : "#8fd0ff"; g.lineWidth = Math.max(10, 1.8 / k); g.stroke(); }
+  }
+  // The jewels worn, in their sockets: large enough to find even with the whole tree in view
+  for (const i of S.items) {
+    const n = /^Jewel \d+$/.test(i.slot) && i.name && nodes.get(+i.slot.slice(6)); if (!n || !shown(n) || !have.has(n.id)) continue;
+    const r = Math.max(FRAME(n) * .74, 8 / k); if (!inside(n.x, n.y, r)) continue;
+    const img = jewelArt(i); g.globalAlpha = faded(setOf(n.id)) ? .35 : 1;
+    g.beginPath(); g.arc(n.x, n.y, r, 0, 7); g.fillStyle = "#0b0f12"; g.fill(); g.strokeStyle = { UNIQUE: "#e08a45", RELIC: "#5ee6b1", RARE: "#ffe37a", MAGIC: "#8f9bff" }[i.rarity] || "#cfd5d8"; g.lineWidth = Math.max(6, 1.3 / k); g.stroke();
+    if (img) { const m = Math.max(img.naturalWidth, img.naturalHeight), w = img.naturalWidth / m * r * .92, h = img.naturalHeight / m * r * .92; g.drawImage(img, n.x - w, n.y - h, w * 2, h * 2); }
+    else { g.beginPath(); g.moveTo(n.x, n.y - r * .6); g.lineTo(n.x + r * .5, n.y); g.lineTo(n.x, n.y + r * .6); g.lineTo(n.x - r * .5, n.y); g.closePath(); g.fillStyle = g.strokeStyle; g.fill(); }
+    g.globalAlpha = 1;
   }
   // The three circles a Time-Lost jewel can have, around the socket pointed at or asked for
   const mid = ring || (hover?.type === "Socket" && !hover.asc ? hover : null);
@@ -328,17 +338,23 @@ function agentDid(old) { // changes that do not show on the tree
   if (S.weapon_set !== old.weapon_set) return "สลับอาวุธเป็นชุด " + ROMAN[S.weapon_set];
   return [now("groups") && "ปรับเจม", now("items") && "เปลี่ยนของ", S.level !== old.level && "ตั้งเลเวล " + S.level, S.main_skill !== old.main_skill && "เปลี่ยนสกิลหลัก"].filter(Boolean).join(" และ");
 }
+// Passives clicked and not computed yet: they show at once, and the numbers follow
+const pending = [];
+function light(ids, animate = true) {
+  const before = have, now = performance.now(); have = new Set(ids); for (const p of pending) for (const i of p.ids) if (p.on) have.delete(i); else { have.add(i); if (p.set && !nodes.get(i)?.asc) S.weapon_sets[i] ||= p.set; }
+  const fresh = [...have].filter((i) => !before.has(i)), lost = [...before].filter((i) => !have.has(i)); quiet = mini = null; if (calm || !animate) return;
+  let t = now; const waves = order(fresh, before), gap = Math.min(110, 1600 / Math.max(1, waves.length)); for (const w of waves) { for (const i of w) born.set(i, t); t += gap; } for (const i of lost) gone.set(i, now);
+}
 function show(old) {
-  const before = have, was = old?.stats, now = performance.now(); have = new Set(S.nodes); add = new Set(plan?.add || []); rem = new Set(plan?.remove || []); quiet = mini = null; path = new Set();
-  const same = old?.open && old.tree === S.tree && old.class === S.class, fresh = same ? [...have].filter((i) => !before.has(i)) : [], lost = same ? [...before].filter((i) => !have.has(i)) : [];
-  if (!calm) { let t = now; const waves = order(fresh, before), gap = Math.min(110, 1600 / Math.max(1, waves.length)); for (const w of waves) { for (const i of w) born.set(i, t); t += gap; } for (const i of lost) gone.set(i, now); }
+  const was = old?.stats, before = new Set(old?.nodes); add = new Set(plan?.add || []); rem = new Set(plan?.remove || []); path = new Set();
+  const same = old?.open && old.tree === S.tree && old.class === S.class, now = new Set(S.nodes), fresh = same ? S.nodes.filter((i) => !before.has(i)) : [], lost = same ? old.nodes.filter((i) => !now.has(i)) : []; light(S.nodes, same);
   $("title").textContent = $("title").title = S.name; const p = S.points, asc = S.ascendancy && S.ascendancy !== "None" ? S.ascendancy : "";
   $("sub").textContent = `${asc || S.class} เลเวล ${S.level} · ${p.used}/${p.at_level} แต้ม · asc ${p.ascendancy}/8${p.used > p.at_level ? " · แต้มเกินเลเวล" : ""}`; $("sub").title = `ใช้ไป: ผังหลัก ${p.main} + เซ็ตที่ลงมากสุด ${Math.max(...p.weapon_sets)}${p.from.free_mastery ? " + Weapon Mastery ฟรี 1" : ""}\nมีให้ใช้: เลเวล ${p.from.level} + เควสต์ ${p.from.quests}${p.from.ascendancy ? ` + Ascendancy ${p.from.ascendancy}` : ""}${p.from.free_mastery ? " + Mastery ฟรี 1" : ""}${p.from.league ? " + แต้มโบนัสของลีก (Martyr) 1" : ""}`; $("sub").classList.toggle("down", p.used > p.at_level);
   const dot = (v) => v.replace("_", "."), aged = S.tree !== S.latest_tree; $("data").textContent = `Tree ${dot(S.tree)} · PoB ${S.pob}`; $("data").hidden = aged; $("oldTree").hidden = !aged; $("oldTree").textContent = `Tree เก่า ${dot(S.tree)} · แปลงเป็น ${dot(S.latest_tree)}`;
   $("pts").setAttribute("aria-label", `ใช้ ${p.used} จากราว ${p.at_level} แต้ม`); $("pts").firstChild.style.width = Math.min(100, p.used / p.at_level * 100) + "%";
   const c = art.classes.find((c) => c.name === S.class), face = c && single(c.ascendancies.find((a) => a.name === asc)?.background.image || c.background.image, 3); if (face && $("face").getAttribute("src") !== face) $("face").src = face;
   $("asc").disabled = !asc; $("undo").disabled = !S.undo; $("skillbox").hidden = !S.skills.length;
-  if (held) keep(HOME, () => tip(nodes.get(held.id), pinAt, true)); else if (hover) tip(null);
+  if (held) keep(HOME, () => tip(nodes.get(held.id), pinAt, true)); else if (hover) tip(nodes.get(hover.id) || null, pinAt);
   $("skill").replaceChildren(...S.skills.map((s, i) => el("option", { value: i + 1, textContent: s || "กลุ่ม " + (i + 1) }))); $("skill").value = S.main_skill;
   const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was); showHints(); showSets(); showAttrs(); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   if (!mine && same && (fresh.length || lost.length)) { say(`agent ${fresh.length ? "อัป " + fresh.length + " โหนด" : ""}${fresh.length && lost.length ? " และ" : ""}${lost.length ? "ถอด " + lost.length + " โหนด" : ""} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); frame([...fresh, ...lost].map((i) => nodes.get(i)).filter(Boolean), 1100, .22); }
@@ -363,10 +379,10 @@ const HOME = document.querySelector("main");
 function tip(n, e, stay = false) {
   clearTimeout(tipT); const my = ++tipN, T = $("tip"); hover = n; held = n && stay ? n : null; pinAt = e; C.classList.toggle("node", !!n); path = new Set(); draw(); if (!n) { T.hidden = true; return; }
   const on = have.has(n.id), way = on ? [n.id] : reach(n.id); pathCut = on; path = new Set(way || []);
-  const info = el("div", {}, el("small", { textContent: "กำลังคำนวณ…" })), set = S.weapon_sets[n.id], gives = on && S.attributes[n.id], name = gives === "Attribute" ? "Attribute (ยังไม่ระบุ)" : gives || n.name, lines = gives === "Attribute" ? ["ไม่ได้บอกว่าเลือก Str, Dex หรือ Int จึงไม่ถูกนับใน PoB"] : gives && ATTRS.some((a) => a[2] === gives) ? n.stats.map((s) => s.replace("any Attribute", gives)) : n.stats, what = (n.asc || { Normal: "โหนดเล็ก", Socket: "ช่อง Jewel" }[n.type] || n.type) + (on ? " · มีอยู่แล้ว" : way ? ` · ใช้ ${way.length} แต้ม` : "") + (set ? ` · อาวุธเซ็ต ${set}` : !on && way && +look > 0 && !n.asc && !/Keystone|Socket/.test(n.type) ? ` · จะลงเซ็ต ${look}` : "");
+  const info = el("div", {}, el("small", { textContent: "กำลังคำนวณ…" })), set = S.weapon_sets[n.id], gives = on && S.attributes[n.id], gem = on && n.type === "Socket" && S.items.find((i) => i.slot === "Jewel " + n.id && i.name), name = gem ? gem.name : gives === "Attribute" ? "Attribute (ยังไม่ระบุ)" : gives || n.name, lines = gem ? gem.lines || [] : gives === "Attribute" ? ["ไม่ได้บอกว่าเลือก Str, Dex หรือ Int จึงไม่ถูกนับใน PoB"] : gives && ATTRS.some((a) => a[2] === gives) ? n.stats.map((s) => s.replace("any Attribute", gives)) : n.stats, what = (n.asc || { Normal: "โหนดเล็ก", Socket: "ช่อง Jewel" }[n.type] || n.type) + (gem && gem.base && gem.base !== gem.name ? ` · ${gem.base}` : "") + (on ? " · มีอยู่แล้ว" : way ? ` · ใช้ ${way.length} แต้ม` : "") + (set ? ` · อาวุธเซ็ต ${set}` : !on && way && +look > 0 && !n.asc && !/Keystone|Socket/.test(n.type) ? ` · จะลงเซ็ต ${look}` : "");
   const does = (k) => `${on ? "ถอด" : "อัป"} ${k} โหนด`, go = stay && way && (on || !n.set_only) && el("button", { className: "main", textContent: on ? "ถอดโหนดนี้" : does(way.length), onclick: (x) => { unpin(x.detail ? C : pinBack); take(n); } });
   if (T.parentNode !== HOME) HOME.append(T); T.className = "glass" + (stay ? " stay" : ""); delete T.dataset.rarity;
-  T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: name }), el("small", { textContent: what })), ...lines.map((s) => el("p", { textContent: s })), el("footer", {}, info, ...(stay && gives ? [el("div", { className: "chips" }, ...ATTRS.map(([k, short, full]) => { const b = el("button", { textContent: short, onclick: (x) => { unpin(x.detail ? C : pinBack); giveAttribute([n.id], k, full); } }); b.setAttribute("aria-pressed", gives === full); b.setAttribute("aria-label", "ให้โหนดนี้เป็น " + full); return b; }))] : []), ...(stay ? [el("div", { className: "pair" }, go || el("span"), el("button", { textContent: "ปิด", onclick: (x) => unpin(x.detail ? C : pinBack) }))] : [])));
+  T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: name }), el("small", { textContent: what })), ...lines.map((s) => el("p", { textContent: s })), el("footer", {}, info, ...(stay && gives ? [el("div", { className: "chips" }, ...ATTRS.map(([k, short, full]) => { const b = el("button", { textContent: short, onclick: (x) => { unpin(x.detail ? C : pinBack); giveAttribute([n.id], k, full); } }); b.setAttribute("aria-pressed", gives === full); b.setAttribute("aria-label", "ให้โหนดนี้เป็น " + full); return b; }))] : []), ...(stay && n.type === "Socket" && on ? [el("button", { textContent: gem ? "ดูหรือเปลี่ยนเม็ดนี้" : "ใส่เม็ดในช่องนี้", onclick: (x) => { unpin(x.detail ? C : pinBack); openSlot(gem || S.items.find((i) => i.slot === "Jewel " + n.id) || { slot: "Jewel " + n.id, label: "Jewel" }); } })] : []), ...(stay ? [el("div", { className: "pair" }, go || el("span"), el("button", { textContent: "ปิด", onclick: (x) => unpin(x.detail ? C : pinBack) }))] : [])));
   T.hidden = false; if (stay) $("heard").textContent = [name, what, ...lines].join(" · ");
   const place = () => {
     const w = T.offsetWidth, h = T.offsetHeight, W = document.documentElement.clientWidth, right = innerWidth > 820 ? W - 376 : W; let x = e.clientX + 22 + w > right ? e.clientX - w - 22 : e.clientX + 22, y = e.clientY - 20;
@@ -385,16 +401,23 @@ function tip(n, e, stay = false) {
       for (const b of pick ? pick.querySelectorAll("button:not(:disabled)") : []) { if (my !== tipN || busy) return; const v = await call("try", { ...(on ? { remove: [n.id] } : {}), add: [n.id], weapon_set: +b.dataset.set }).catch(() => null); if (v) { const a = v.before.CombinedDPS || 0, z = v.after.CombinedDPS || 0, d = b.lastChild; d.textContent = Math.abs(a - z) < .5 ? "DPS เท่าเดิม" : "DPS " + pct(a, z); d.className = Math.abs(a - z) < .5 ? "" : z > a ? "up" : "down"; } }
       return;
     }
-    if (busy) { if (stay) tipT = setTimeout(count, 170); return; }
+    if (busy) { tipT = setTimeout(count, 170); return; }
     try { const v = await call("try", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value, ...target() }); if (my !== tipN) return; const ids = on ? v.removed : v.added; path = new Set(ids); if (go) go.textContent = does(ids.length); info.replaceChildren(...(stay ? [] : [el("small", { textContent: "คลิกเพื่อ" + does(ids.length) })]), deltas(v.before, v.after), ...(v.unequipped.length ? [el("small", { className: "down", textContent: "จะถืออาวุธคู่นี้ไม่ได้ ของที่หลุด: " + v.unequipped.map((u) => u.name).join(", ") })] : [])); }
     catch (x) { if (my !== tipN) return; info.replaceChildren(el("small", { textContent: x.message })); }
     place(); draw();
   }; tipT = setTimeout(count, 170);
 }
 function unpin(to = pinBack) { if ($("tip").contains(document.activeElement)) to.focus({ preventScroll: true }); tip(null); }
+let turn = Promise.resolve();
 function take(n) {
-  const on = have.has(n.id);
-  run("กำลังคำนวณ…", async () => { const r = await call("change", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value, ...target() }), got = {}; for (const i of r.added) if (r.attributes[i]) got[r.attributes[i]] = (got[r.attributes[i]] || 0) + 1; const chose = Object.entries(got).map(([k, v]) => `${k} ${v}`).join(", "); return `${on ? "ถอด " + r.removed.length : "อัป " + r.added.length} โหนด${chose ? ` (${chose})` : ""}${r.unequipped.length ? ` · หลุด: ${r.unequipped.map((u) => u.name).join(", ")}` : ""} · DPS ${fmt(r.before.CombinedDPS)} → ${fmt(r.stats.CombinedDPS)}`; });
+  if (busy && !pending.length) return run(); // something else is being computed: says so
+  const on = have.has(n.id), p = { on, ids: on ? [n.id] : reach(n.id) || [], set: target().weapon_set }, args = { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value, ...target() };
+  const done = (ids) => { pending.splice(pending.indexOf(p), 1); light(ids); draw(); };
+  pending.push(p); light(S.nodes); draw();
+  turn = turn.then(() => run("กำลังคำนวณ…", async () => {
+    const r = await call("change", args).catch((e) => { for (const i of p.ids) if (!S.nodes.includes(i)) delete S.weapon_sets[i]; done(S.nodes); throw e; }), got = {}; done(r.nodes);
+    for (const i of r.added) if (r.attributes[i]) got[r.attributes[i]] = (got[r.attributes[i]] || 0) + 1; const chose = Object.entries(got).map(([k, v]) => `${k} ${v}`).join(", "); return `${on ? "ถอด " + r.removed.length : "อัป " + r.added.length} โหนด${chose ? ` (${chose})` : ""}${r.unequipped.length ? ` · หลุด: ${r.unequipped.map((u) => u.name).join(", ")}` : ""} · DPS ${fmt(r.before.CombinedDPS)} → ${fmt(r.stats.CombinedDPS)}`;
+  }, 1500));
 }
 // Goes to a node and opens its info, for search and the arrow keys
 function visit(n, back) { const r = C.getBoundingClientRect(), s = size(); spot = n.id; pinBack = back; fly(n.x, n.y, Math.max(view.k, .25)); tip(n, { clientX: r.left + s.cx, clientY: r.top + s.cy }, true); }
@@ -433,13 +456,56 @@ seg("goal", "dps"); seg("attr", "dex"); for (const [i, o] of [["points", "pv"], 
 $("go").onclick = () => { if (busy) return; $("go").classList.add("busy"); $("go").textContent = "กำลังลองทีละโหนด…"; run("PoB กำลังลองโหนดให้ อาจใช้เวลาสักครู่", async () => { await call("plan", { goal: $("goal").value, points: +$("points").value, respec: +$("respec").value, attribute: $("attr").value, only_sure: $("onlySure").checked, ...target() }); }).finally(() => { $("go").classList.remove("busy"); $("go").textContent = "หาแผน"; }); };
 const make = (cls, ascendancy) => { $("open").close(); first = true; run("กำลังสร้าง…", async () => { await call("new", { class: cls, level: Math.min(100, Math.max(1, Math.round(+$("level").value) || 1)), ...(ascendancy ? { ascendancy } : {}) }); }); };
 function card(name, image, onclick) { return el("button", { onclick }, el("img", { src: single(image, 3) || "", alt: "" }), name); }
-function pickClass() { $("classTitle").textContent = "หรือเริ่มจากบิลด์เปล่า"; $("classes").replaceChildren(...art.classes.filter((c) => c.ascendancies?.length).map((c) => card(c.name, c.background.image, () => pickAsc(c)))); }
+function pickClass() { $("classTitle").textContent = "เลือกอาชีพ"; $("classes").replaceChildren(...art.classes.filter((c) => c.ascendancies?.length).map((c) => card(c.name, c.background.image, () => pickAsc(c)))); }
 function pickAsc(c) { $("classTitle").textContent = `${c.name}: เลือก ascendancy`; $("classes").replaceChildren(...c.ascendancies.map((a) => card(a.name, a.background.image, () => make(c.name, a.name))), card("ยังไม่เลือก", c.background.image, () => make(c.name)), el("button", { textContent: "← กลับ", onclick: pickClass })); }
 function openBuild() {
-  if (art) pickClass(); if (!$("open").open) $("open").showModal();
-  call("builds").then((l) => { $("savedBox").hidden = !l.length; $("saved").replaceChildren(...l.map((name) => el("button", { textContent: name, onclick: () => { $("open").close(); first = true; run("กำลังเปิดบิลด์…", async () => { await call("open_saved", { name }); }); } }))); }).catch(() => {});
+  if (art) pickClass(); $("savedQ").value = ""; if (!$("open").open) $("open").showModal(); if ($("openTab").value === "pob") showPob();
+  call("build_cards").then((l) => { cards = l; showSaved(); if (!l.length && $("openTab").value === "saved") $("tabCode").click(); }).catch((e) => { $("savedNote").textContent = e.message; });
 }
 $("openBtn").onclick = openBuild;
+// A saved build as a card: who it is, what it wears and the numbers it was saved with
+let cards = [];
+function buildCard(b, props = {}) {
+  const c = art?.classes.find((c) => c.name === b.class), face = c && single(c.ascendancies?.find((a) => a.name === b.ascendancy)?.background.image || c.background.image, 3), s = b.stats || {}, gear = [[b.armour, "Body Armour"], [b.weapon, "Weapon"]].filter(([i]) => i);
+  return el(props.onclick ? "button" : "div", { className: "build", ...props },
+    el("span", { className: "who" }, face ? el("img", { src: face, alt: "" }) : el("i", { textContent: (b.class || "?")[0] }), b.level ? el("em", { textContent: b.level }) : ""),
+    el("span", { className: "about" }, el("b", { textContent: b.name }), el("small", { textContent: [`${b.ascendancy || b.class || "?"} เลเวล ${b.level || "?"}`, b.skill].filter(Boolean).join(" · ") }),
+      el("span", { className: "nums" }, ...[["DPS", s.CombinedDPS], ["EHP", s.TotalEHP], ["Life", s.Life]].filter(([, v]) => v != null).map(([k, v]) => el("span", {}, k + " ", el("b", { textContent: fmt(v) })))),
+      b.at || b.tree !== S?.latest_tree ? el("small", { textContent: [b.at && new Date(b.at * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }), b.tree && S && b.tree !== S.latest_tree && `Tree เก่า ${b.tree.replace("_", ".")}`].filter(Boolean).join(" · ") }) : ""),
+    el("span", { className: "gear" }, ...gear.map(([i, type]) => { const p = picture({ ...i, type }); p.classList.add(i.rarity); p.title = i.name; return p; })));
+}
+function showSaved() {
+  const words = $("savedQ").value.trim().toLowerCase().split(/\s+/).filter(Boolean), text = (b) => [b.name, b.class, b.ascendancy, b.level, b.skill, b.armour?.name, b.armour?.base, b.weapon?.name, b.weapon?.base].join(" ").toLowerCase(), l = cards.filter((b) => words.every((w) => text(b).includes(w)));
+  $("savedQ").hidden = cards.length < 5; $("savedNote").textContent = !cards.length ? "ยังไม่มีบิลด์ที่เซฟไว้ กด \"เซฟ\" ด้านล่างของผังเพื่อเก็บบิลด์ที่เปิดอยู่" : l.length ? "" : "ไม่มีบิลด์ที่ตรงกับคำค้น";
+  $("savedNote").hidden = !$("savedNote").textContent;
+  $("saved").replaceChildren(...l.map((b) => { const now = b.name === S?.name, e = buildCard(b, { onclick: () => { $("open").close(); first = true; run("กำลังเปิดบิลด์…", async () => { await call("open_saved", { name: b.name }); }); } }); if (now) { e.classList.add("on"); e.setAttribute("aria-current", "true"); e.querySelector(".about").prepend(el("u", { textContent: "เปิดอยู่" })); }
+    const row = el("div", { className: "entry" }, e), icon = (textContent, label, onclick) => { const x = el("button", { className: "icon", textContent, title: label, onclick }); x.setAttribute("aria-label", `${label}: ${b.name}`); return x; };
+    row.append(el("span", { className: "tools" }, icon("✎", "เปลี่ยนชื่อ", () => renameSaved(row, b)), icon("−", "ลบ", () => removeSaved(b)))); return row; }));
+}
+const freshSaved = async (note, undo) => { cards = await call("build_cards"); showSaved(); const N = $("savedNote"); if (note) { N.replaceChildren(note + " ", ...(undo ? [el("button", { textContent: "เลิกทำ", onclick: undo })] : [])); N.hidden = false; N.querySelector("button")?.focus(); } };
+const savedFailed = (e) => { $("savedNote").textContent = e.message; $("savedNote").hidden = false; };
+const removeSaved = (b) => call("remove_build", { name: b.name }).then(({ removed }) => freshSaved(`ลบ "${b.name}" แล้ว`, () => call("restore_build", { removed }).then(({ name }) => freshSaved(`"${name}" กลับมาแล้ว`)).catch(savedFailed))).catch(savedFailed);
+function renameSaved(row, b) {
+  const name = el("input", { value: b.name, maxLength: 80 }), f = el("form", { className: "pair rename" }, name, el("button", { textContent: "เปลี่ยนชื่อ" }), el("button", { type: "button", textContent: "ยกเลิก", onclick: showSaved })); name.setAttribute("aria-label", "ชื่อใหม่");
+  f.onsubmit = (e) => { e.preventDefault(); call("rename_build", { name: b.name, to: name.value }).then(() => freshSaved()).catch(savedFailed); };
+  f.onkeydown = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); showSaved(); } }; row.replaceChildren(f); name.select();
+}
+$("addNew").onclick = () => { $("tabNew").click(); $("tabNew").focus(); }; $("addOpen").onclick = () => { $("open").close(); $("save").click(); };
+// The builds the player's own PoB has saved: where characters from a GGG account arrive
+async function showPob() {
+  const N = $("pobNote"); N.hidden = false; N.textContent = "กำลังโหลด…";
+  try {
+    const { folder, builds } = await call("pob_builds"); N.textContent = !folder ? "หาโฟลเดอร์บิลด์ของ PoB ในเครื่องนี้ไม่เจอ" : builds.length ? "" : "PoB ยังไม่มีบิลด์ที่เซฟไว้"; N.hidden = !N.textContent; $("gggHow").open = !builds.length;
+    $("pobSaved").replaceChildren(...builds.map((b) => buildCard(b, { onclick: () => { $("open").close(); first = true; run("กำลังเปิดบิลด์…", async () => { await call("open_pob_build", { name: b.name }); }); } })));
+  } catch (e) { N.textContent = e.message; }
+}
+$("tabPob").addEventListener("click", showPob);
+$("savedQ").oninput = showSaved;
+seg("openTab", "saved");
+const showOpen = () => { for (const [id, v] of [["openSaved", "saved"], ["openPob", "pob"], ["openCode", "code"], ["openNew", "new"]]) $(id).hidden = $("openTab").value !== v; };
+for (const b of $("openTab").children) b.addEventListener("click", showOpen); showOpen();
+$("lang").textContent = ENGLISH ? "\u0e44\u0e17\u0e22" : "EN"; $("lang").lang = ENGLISH ? "th" : "en"; $("lang").setAttribute("aria-label", ENGLISH ? "\u0e40\u0e1b\u0e25\u0e35\u0e48\u0e22\u0e19\u0e40\u0e1b\u0e47\u0e19\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22" : "Switch to English"); $("lang").title = $("lang").getAttribute("aria-label");
+$("lang").onclick = () => { document.cookie = `studio_lang=${ENGLISH ? "th" : "en"}; path=/; max-age=31536000; samesite=lax`; location.reload(); };
 
 // ---------- a build on an old tree
 const dotted = (v) => v.replace("_", ".");
@@ -464,7 +530,7 @@ $("reportsBtn").onclick = async () => {
   try {
     const all = await call("reports");
     L.replaceChildren(...all.map((r) => { const s = Array.isArray(r.stats) ? r.stats.filter((x) => typeof x?.before === "number" && typeof x?.after === "number").slice(0, 2) : [];
-      return el("a", { href: "/report/" + encodeURIComponent(r.name), target: "_blank", rel: "noopener" }, el("span", {}, el("b", { textContent: r.title || r.name }), el("small", { textContent: [r.subtitle, new Date(r.at * 1000).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })].filter(Boolean).join(" · ") }), r.verdict ? el("span", { className: "verdict", textContent: r.verdict }) : ""),
+      return el("a", { href: "/report/" + encodeURIComponent(r.name), target: "_blank", rel: "noopener" }, el("span", {}, el("b", { textContent: r.title || r.name }), el("small", { textContent: [r.subtitle, new Date(r.at * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" })].filter(Boolean).join(" · ") }), r.verdict ? el("span", { className: "verdict", textContent: r.verdict }) : ""),
         el("span", { className: "side" }, ...s.map((x) => el("span", { className: x.after > x.before ? "up" : x.after < x.before ? "down" : "", textContent: `${x.label} ${x.after === x.before ? "เท่าเดิม" : pct(x.before, x.after)}` })))); }));
     if (!all.length) L.append(el("p", { textContent: "ยังไม่มีรายงาน เปิด Claude ในโฟลเดอร์ของ studio แล้วพิมพ์ /audit ตามด้วยโค้ด PoB และเป้าหมาย รายงานที่ได้จะมาอยู่ตรงนี้" }));
   } catch (e) { L.replaceChildren(el("p", { className: "down", textContent: e.message })); }
@@ -473,6 +539,9 @@ $("reportsBtn").onclick = async () => {
 // ---------- gems
 let skillNames = false;
 const stone = (c) => el("i", { className: "stone g" + (c || 0) });
+// A picture made anew blinks: in a place that still shows the same one, the old one is put back
+const arts = new Map();
+function still(place, make, ...shows) { const key = JSON.stringify(shows), had = arts.get(place); if (had?.key === key) return had.box; const box = make(); arts.set(place, { key, box }); return box; }
 // The gem's picture from poe2db; its colour alone until it arrives, or when there is none (skills that come from gear)
 function gemArt(x) {
   const box = el("span", { className: "pic gemart g" + (x.color || 0) + (x.lineage ? " lineage" : "") }, stone(x.color)); if (!x.name || noPicture.has(x.name)) return box;
@@ -489,7 +558,7 @@ function showGems() {
       const acts = el("span", { className: "acts" });
       if (x.support) acts.append(el("button", { className: "icon", textContent: "เปลี่ยน", ariaLabel: "เปลี่ยน " + x.name, onclick: () => suggest(n, k + 1, x.name) }));
       if (!g.source || x.support) acts.append(el("button", { className: "icon", textContent: "✕", ariaLabel: "ถอด " + x.name, onclick: () => run("กำลังคำนวณ…", async () => { await call("gem", { group: n, index: k + 1, remove: true }); }) }));
-      box.append(el("div", { className: `gem ${x.support ? "sup" : "skill"}${x.enabled ? "" : " off"}`, title: x.text || "" }, gemArt(x), el("b", {}, x.name, x.lineage ? el("small", { className: "tagged", textContent: "Lineage" }) : ""), x.support || g.source ? el("span") : el("span", {}, num("level", 40), " ", num("quality", 100)), acts));
+      box.append(el("div", { className: `gem ${x.support ? "sup" : "skill"}${x.enabled ? "" : " off"}`, title: x.text || "" }, still(`gem ${n} ${k}`, () => gemArt(x), x.name, x.color, x.lineage), el("b", {}, x.name, x.lineage ? el("small", { className: "tagged", textContent: "Lineage" }) : ""), x.support || g.source ? el("span") : el("span", {}, num("level", 40), " ", num("quality", 100)), acts));
     });
     const foot = el("div", { className: "line" }, el("small", { textContent: `ซัพพอร์ต ${sup}/5${g.source ? " · สกิลมาจากไอเทมหรือ passive" : ""}` }));
     if (!g.source) { const w = el("select", { title: "ใช้กับอาวุธชุดไหน", onchange: () => run("กำลังคำนวณ…", async () => { try { await call("gem", { group: n, weapon_set: +w.value }); } catch (e) { keep($("groups"), showGems); throw e; } }) }, el("option", { value: 0, textContent: "ทุกชุด" }), ...Array.from({ length: S.weapon_set_count }, (_, k) => el("option", { value: k + 1, textContent: "ชุด " + ROMAN[k + 1] }))); w.setAttribute("aria-label", "ชุดอาวุธของสกิลนี้"); w.value = g.sets.length === 1 ? g.sets[0] : 0; foot.append(w); }
@@ -571,8 +640,15 @@ const shape = (type) => SHAPES[type] || SHAPES[KIND.find(([r]) => r.test(type))?
 function art24(type) { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", shape(type || "")); s.append(p); return s; }
 // The real picture from poe2db (kept on this computer); a rare is asked for by its base, never by its own name
 const noPicture = new Set();
+const artName = (i) => ((i.rarity === "UNIQUE" || i.rarity === "RELIC") ? i.name : i.base || "").replace(/ \(.+\)$/, "");
+const jewelArts = new Map(); // the same pictures, for the tree
+function jewelArt(i) {
+  const name = artName(i); if (!name) return null;
+  if (!jewelArts.has(name)) { const img = new Image(); img.onload = draw; img.src = "/item/" + encodeURIComponent(name); jewelArts.set(name, img); }
+  const img = jewelArts.get(name); return img.complete && img.naturalWidth ? img : null;
+}
 function picture(i) {
-  const box = el("span", { className: "pic" }, art24(i.type)), name = ((i.rarity === "UNIQUE" || i.rarity === "RELIC") ? i.name : i.base || "").replace(/ \(.+\)$/, ""); if (!name || noPicture.has(name)) return box;
+  const box = el("span", { className: "pic" }, art24(i.type)), name = artName(i); if (!name || noPicture.has(name)) return box;
   const img = el("img", { alt: "", loading: "lazy", draggable: false }); img.onload = () => box.classList.add("ready"); img.onerror = () => { noPicture.add(name); img.remove(); }; img.src = (i.type === "Rune" ? "/gem/" : "/item/") + encodeURIComponent(name); box.append(img); return box;
 }
 // "^xRRGGBB" and "^7" are PoB's own colours; two of them are too dark on this page
@@ -612,9 +688,10 @@ function itemTip(target, item, args, foot) {
 const hoverable = (e, show) => { e.onpointerenter = show; e.onfocus = () => e.matches(":focus-visible") && show(); e.onpointerleave = e.onblur = tipAway; return e; };
 // What is socketed in an item, over its picture. An imported item has its runes only as lines, without names
 const inside = (i) => [...(i.jewels || []), ...(i.runes || []).map((name) => ({ name, base: name, rarity: "NORMAL", type: "Rune" }))];
-function sockets(i) {
+const placed = (where, i) => still(where, () => picture(i), i.type, artName(i));
+function sockets(i, where) {
   const list = inside(i), lines = list.length ? 0 : (i.enchants || []).length; if (!list.length && !lines) return [];
-  return [el("span", { className: "sockets" }, ...list.map((j) => picture(j)), ...(lines ? [el("em", { textContent: "◆" + (lines > 1 ? lines : "") })] : []))];
+  return [el("span", { className: "sockets" }, ...list.map((j, k) => placed(`${where} ${k}`, j)), ...(lines ? [el("em", { textContent: "◆" + (lines > 1 ? lines : "") })] : []))];
 }
 function socketText(i) {
   const list = inside(i), out = [];
@@ -624,9 +701,9 @@ function socketText(i) {
 }
 function cell(i) {
   const p = plain(i.slot), label = i.label === "Jewel" ? "Jewel" : slotName(i.slot), kind = i.type || EMPTY[p] || p.replace(/ \d+$/, "");
-  const b = el("button", { className: "cell " + (i.name ? "has " + i.rarity : "none"), onclick: () => { tipAway(); openSlot(i); } }, i.name ? picture(i) : art24(kind)); b.setAttribute("aria-label", i.name ? `${label}: ${i.name}` : `${label}: ว่าง กดเพื่อเลือกของ`);
+  const b = el("button", { className: "cell " + (i.name ? "has " + i.rarity : "none"), onclick: () => { tipAway(); openSlot(i); } }, i.name ? placed(i.slot, i) : art24(kind)); b.setAttribute("aria-label", i.name ? `${label}: ${i.name}` : `${label}: ว่าง กดเพื่อเลือกของ`);
   const at = PLACE[p]; if (at) { b.style.gridArea = `${at[1] + 1}/${at[0]}/span ${at[3]}/span ${at[2]}`; if (at[2] > 1 && at[3] > 1 && i.name) b.append(el("small", { textContent: i.name })); }
-  if (i.name) b.append(...sockets(i));
+  if (i.name) b.append(...sockets(i, i.slot));
   return hoverable(b, () => i.name ? itemTip(b, i, { slot: i.slot }) : tipBeside(b, (T) => { delete T.dataset.rarity; T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: label }), el("small", { textContent: "ว่าง กดเพื่อดูว่าใส่อะไรดี" }))); }));
 }
 function showItems(old) {
@@ -640,11 +717,12 @@ function showItems(old) {
       el("b", { textContent: s ? `เซ็ต ${k + 1}` : `+ เซ็ต ${k + 1}` }), el("small", { textContent: s ? (seenSets.has(s.id) ? "DPS " + fmt(seenSets.get(s.id)) : s.name) : "คัดลอก" }));
     b.style.setProperty("--k", SETCOLOR(k + 1)); if (s) b.setAttribute("aria-pressed", s.active); return b;
   }), ...(S.item_sets.length > 1 ? [el("button", { className: "icon", textContent: "ลบเซ็ตนี้", onclick: () => run("กำลังลบ…", async () => { await call("item_set", { remove: open.id }); return `ลบ ${open.name} แล้ว กดย้อนกลับได้`; }) })] : []));
-  const placed = (i) => PLACE[plain(i.slot)] || /^Charm/.test(i.slot), main = S.items.filter(placed), extra = S.items.filter((i) => !/ Jewel Socket \d$/.test(i.slot) && !placed(i) && (i.name || i.label === "Jewel" || !/^(Arm|Leg) /.test(i.slot)));
+  const onDoll = (i) => PLACE[plain(i.slot)] || /^Charm/.test(i.slot), main = S.items.filter(onDoll), extra = S.items.filter((i) => !/ Jewel Socket \d$/.test(i.slot) && !onDoll(i) && (i.name || i.label === "Jewel" || !/^(Arm|Leg) /.test(i.slot)));
   const hands = (side) => { const seg = el("div", { className: "seg small hands " + side }, ...Array.from({ length: S.weapon_set_count }, (_, k) => { const b = el("button", { textContent: ROMAN[k + 1], title: `ถืออาวุธชุด ${ROMAN[k + 1]}`, onclick: () => holdAndLook(k + 1) }); b.setAttribute("aria-checked", S.weapon_set === k + 1); b.setAttribute("role", "radio"); b.style.setProperty("--k", SETCOLOR(k + 1)); return b; })); seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", "ชุดอาวุธที่ถือ"); return seg; };
   const isCharm = (i) => /^Charm/.test(i.slot); $("doll").replaceChildren(hands("left"), hands("right"), ...main.filter((i) => !isCharm(i)).map(cell), el("div", { className: "charms" }, ...main.filter(isCharm).map(cell))); $("bits").replaceChildren(...extra.map(cell)); $("bits").hidden = !extra.length;
+  const worn = extra.filter((i) => i.label === "Jewel" && i.name).length; $("bitsHead").hidden = !worn; $("bitsHead").textContent = `Jewel บนผัง ${worn} เม็ด`;
   const arms = S.weapons; $("arms").hidden = !arms.length; $("arms").replaceChildren(...Array.from({ length: S.weapon_set_count }, (_, k) => {
-    const mine = arms.filter((w) => w.weapon_set === k + 1), row = el("div", { className: "arm" + (S.weapon_set === k + 1 ? " on" : "") }, el("b", { textContent: `เซ็ต ${k + 1}` }), ...mine.map((w) => { const b = el("button", { className: "cell has " + w.rarity, onclick: () => S.weapon_set === k + 1 ? openSlot(w) : holdAndLook(k + 1) }, picture(w), ...sockets(w)); b.setAttribute("aria-label", `อาวุธเซ็ต ${k + 1}: ${w.name}${inside(w).length ? " มี " + inside(w).map((j) => j.name).join(", ") : ""}`); return hoverable(b, () => itemTip(b, w, { slot: w.slot })); }), mine.length ? "" : el("small", { textContent: "ว่าง" }));
+    const mine = arms.filter((w) => w.weapon_set === k + 1), row = el("div", { className: "arm" + (S.weapon_set === k + 1 ? " on" : "") }, el("b", { textContent: `เซ็ต ${k + 1}` }), ...mine.map((w) => { const b = el("button", { className: "cell has " + w.rarity, onclick: () => S.weapon_set === k + 1 ? openSlot(w) : holdAndLook(k + 1) }, placed("arm " + w.slot, w), ...sockets(w, "arm " + w.slot)); b.setAttribute("aria-label", `อาวุธเซ็ต ${k + 1}: ${w.name}${inside(w).length ? " มี " + inside(w).map((j) => j.name).join(", ") : ""}`); return hoverable(b, () => itemTip(b, w, { slot: w.slot })); }), mine.length ? "" : el("small", { textContent: "ว่าง" }));
     row.style.setProperty("--k", SETCOLOR(k + 1)); return row;
   }));
   keep($("affinity"), showAffinity);
@@ -947,7 +1025,7 @@ showAgents();
 seg("tab", "tree");
 function showTab() { const v = $("tab").value; $("side").classList.toggle("gear", v === "items"); for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== v || (s.id === "plan" && !plan); if (v === "gems" && !skillNames) { skillNames = true; call("gem_names").then((l) => $("skills").append(...l.map((n) => el("option", { value: n })))).catch(() => skillNames = false); } }
 for (const b of $("tab").children) b.addEventListener("click", showTab);
-$("save").onclick = () => { $("saveName").value = S.name; $("saveBox").showModal(); $("saveName").select(); };
+$("save").onclick = () => { const worn = (slot) => S.items.find((i) => i.slot === slot && i.name); $("saveCard").replaceChildren(buildCard({ ...S, ascendancy: S.ascendancy === "None" ? "" : S.ascendancy, skill: S.skills[S.main_skill - 1], armour: worn("Body Armour"), weapon: worn("Weapon 1") })); $("saveName").value = S.name; $("saveBox").showModal(); $("saveName").select(); };
 $("saveForm").onsubmit = (e) => { e.preventDefault(); $("saveBox").close(); run("กำลังเซฟ…", async () => `เซฟเป็น ${(await call("save", { name: $("saveName").value })).saved} แล้ว`); };
 $("load").onclick = () => {
   const t = $("code").value.trim(), link = /^https?:\/\//i.test(t), ninja = /^https?:\/\/([\w-]+\.)*poe\.ninja\//i.test(t); $("codeNote").hidden = !link; if (!t) return $("code").focus();

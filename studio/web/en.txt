@@ -1,0 +1,683 @@
+ผัง passive ใช้ปุ่มลูกศรเลือกโหนด แล้วกด Enter เพื่ออัปหรือถอด	Passive tree: arrow keys choose a passive, Enter takes or removes it
+ค้นหาโหนด เช่น attack speed	Find a passive, e.g. attack speed
+ค้นหาโหนด	Find a passive
+เน้นแต้มของเซ็ตอาวุธ	Highlight the points of a weapon set
+เปิดบิลด์	Open a build
+เชื่อมต่อ AI	Connect AI
+เครื่องมือ	Tools
+ย้อนกลับ (Ctrl+Z)	Undo (Ctrl+Z)
+ย้อนกลับ	Undo
+ดูโหนดที่มี (F)	Show the passives taken (F)
+ทั้งบิลด์	Whole build
+เซฟ	Save
+คัดลอกโค้ด PoB	Copy PoB code
+รายงาน	Reports
+ตัวเลขและการปรับบิลด์	Numbers and changes to the build
+สกิลหลัก	Main skill
+เงื่อนไขทั้งหมด	All conditions
+ส่วนของบิลด์	Parts of the build
+ผัง	Tree
+เจม	Gems
+ของ	Items
+หาโหนดที่คุ้มที่สุด	Find the best passives
+เป้าหมาย	Goal
+ดาเมจ	Damage
+ความอึด	Toughness
+สมดุล	Balanced
+แต้มใหม่ 	New points 
+ย้ายแต้มเดิม 	Points to move 
+โหนด attribute เป็น	Attribute passives give
+ค่าของโหนด attribute	What attribute passives give
+ไม่นับโหนดที่เงื่อนไขไม่แน่นอน	Leave out passives whose condition is uncertain
+หาแผน	Find a plan
+เพิ่มสกิล เช่น Spark	Add a skill, e.g. Spark
+ชื่อสกิลที่จะเพิ่ม	Name of the skill to add
+เพิ่ม	Add
+เซ็ตของ	Item sets
+อาวุธทุกเซ็ต	Weapons of every set
+บิลด์นี้ไม่ได้ใส่ขวดและ Charm กดที่ช่องเพื่อเลือกเอง หรือดึงจากบิลด์ที่เซฟไว้ ถ้าในเกมใส่อยู่ ลองคัดลอกโค้ดมาวางใหม่	This build has no flasks or charms. Press a slot to choose, or copy them from a saved build. If you do wear them in game, copy the code again and paste it.
+บิลด์ที่จะดึงขวดและ Charm มา	Build to copy flasks and charms from
+ดึงมาใส่	Copy them
+ลองไอเทมก่อนใส่	Try an item before wearing it
+ข้อความไอเทม	Item text
+ในเกมภาษาอังกฤษ ชี้ไอเทมแล้วกด Ctrl+C นำมาวางตรงนี้	With the game in English, point at an item, press Ctrl+C and paste it here
+ปิด	Close
+ใน Path of Building ไปที่ Import/Export Build กด Generate แล้ว Copy นำมาวางตรงนี้	In Path of Building open Import/Export Build, press Generate, then Copy, and paste it here
+โค้ด PoB	PoB code
+วางโค้ด PoB	Paste a PoB code
+เปิดโค้ดนี้	Open this code
+บิลด์ที่เซฟไว้	Saved builds
+เลเวล 	Level 
+ใช้กับอะไร	What it is for
+บอส	Boss
+ฟาร์ม	Mapping
+เงื่อนไขที่ใช้คิด	Conditions used
+ตัวเลขทั้งหมดคิดภายใต้เงื่อนไขพวกนี้ ตั้งให้ตรงกับตอนเล่นจริง	Every number is computed under these conditions. Set them to match how you really play.
+ค้นหา เช่น rage, surrounded, boss	Find, e.g. rage, surrounded, boss
+ค้นหาเงื่อนไข	Find a condition
+ค้นหา Unique ด้วยชื่อหรือ mod เช่น maximum Life	Find a unique by name or mod, e.g. maximum Life
+ค้นหา Unique	Find a unique
+เรียงตาม	Sort by
+ข้อความของ Time-Lost ที่จะประเมิน	Text of the Time-Lost jewel to judge
+เจอ Time-Lost ในร้าน วางข้อความที่คัดลอกมา (Ctrl+C ในเกม) เพื่อดูว่าคุ้มไหมก่อนซื้อ	Found a Time-Lost jewel in a shop? Paste its copied text (Ctrl+C in game) to see if it is worth buying
+ประเมินเม็ดนี้	Judge this jewel
+ค้นหา เช่น fire, greater, speed	Find, e.g. fire, greater, speed
+ค้นหาในรายการ	Find in the list
+เรียงตามสกิล	Rank by skill
+บิลด์นี้ใช้ผัง passive ของแพตช์เก่า โหนดบางตัวถูกย้าย แก้ หรือลบไปแล้ว ตัวเลขที่เห็นจึงอาจไม่ตรงกับเกมตอนนี้ การแปลงจะย้ายโหนดเดิมไปผังล่าสุดให้มากที่สุด	This build uses the passive tree of an older patch. Some passives have since been moved, changed or removed, so the numbers may not match the game now. Converting moves as many passives as possible to the latest tree.
+แปลงบิลด์	Convert the build
+ผลวิเคราะห์ที่ AI ทำไว้ เปิดดูในแท็บใหม่	Analyses made by the AI. They open in a new tab.
+← กลับ	← Back
+ค้นหา	Find
+ค้นหาตัวเลือก	Find an option
+ต่อ Claude หรือ Codex เข้ากับหน้านี้ แล้วพิมพ์สั่งในแชทของโปรแกรมนั้น ผลจะขึ้นบนผังทันที	Connect Claude or Codex to this page, then type in that program's chat. Results show on the tree at once.
+ให้ AI แก้บิลด์ได้	Let the AI change the build
+ปิดไว้ AI จะอ่านและเสนอแผนได้ แต่เปลี่ยนบิลด์ไม่ได้	When off, the AI can read and suggest plans but not change the build
+วิธีต่อ	How to connect
+ลองพิมพ์ในแชท	Try typing in the chat
+AI ทำอะไรไปบ้าง	What the AI has done
+เซฟบิลด์	Save the build
+เก็บในโฟลเดอร์ builds เปิดด้วย PoB ได้ ชื่อซ้ำจะเติมเลขให้ ไม่ทับของเดิม	Kept in the builds folder; PoB can open it. A name already used gets a number, nothing is overwritten.
+ชื่อบิลด์	Build name
+สกิลหลักยังไม่มีดาเมจใน PoB เลือกสกิลหลักหรือใส่อาวุธก่อน	The main skill deals no damage in PoB yet. Choose a main skill or equip a weapon first.
+โค้ดนี้ไม่ใช่บิลด์ PoE2 จาก Path of Building (ลิงก์เว็บใช้ไม่ได้ ต้องเป็นตัวโค้ด)	This is not a PoE2 build code from Path of Building (a web link does not work, it must be the code itself)
+PoB เปิดบิลด์นี้ไม่ได้	PoB cannot open this build
+เลือกแต้มใหม่หรือแต้มที่จะย้ายก่อน	Choose new points or points to move first
+สกิลหลักไม่ได้ใช้อาวุธเซ็ตที่เลือก แต้มเซ็ตนี้จึงไม่มีผลกับตัวเลข เลือกสกิลหลักของเซ็ตนั้นก่อน หรือกด 	The main skill does not use the chosen weapon set, so points in it do not change the numbers. Choose a main skill of that set, or press 
+ทั้งหมด	All
+PoB อัปโหนดนี้ไม่ได้ ไม่มีทางไปถึง หรือต้องใช้แต้ม weapon set	PoB cannot take this passive: no path to it, or it needs weapon set points
+ไม่มีสกิลชื่อนี้ เลือกจากรายการได้	There is no skill with this name. Choose one from the list.
+ไม่มีช่องที่ใส่ไอเทมนี้ได้	No slot can hold this item
+ได้โบนัสครบทุกข้อแล้ว	It gives every bonus already
+ข้อความนี้ไม่ใช่ Time-Lost (Ruby, Emerald, Sapphire หรือ Diamond)	This text is not a Time-Lost jewel (Ruby, Emerald, Sapphire or Diamond)
+PoB อ่านไอเทมนี้ไม่ได้ คัดลอกจากในเกมด้วย Ctrl+C แบบภาษาอังกฤษ	PoB cannot read this item. Copy it in game with Ctrl+C, with the game in English.
+ตัวคำนวณหยุดทำงาน ปิดแล้วเปิด studio ใหม่	The engine stopped. Close studio and open it again.
+โปรแกรมตอบกลับผิดรูปแบบ	The program answered in a wrong format
+ยังคำนวณอยู่ รอให้เสร็จก่อนนะครับ	Still computing, please wait
+ดาเมจต่อฮิต	Damage per hit
+รัศมี AoE (ม.)	AoE radius (m)
+อยู่นาน (วิ)	Duration (s)
+ฮิต/วินาที	Hits per second
+มานาที่ใช้	Mana cost
+Spirit ว่าง	Unreserved Spirit
+ครั้ง/วินาที	Uses per second
+ตัวเลขไม่เปลี่ยนใน PoB	No number changes in PoB
+ดาเมจต่อวินาที	Damage per second
+ความอึด (EHP)	Toughness (EHP)
+คิดที่ 	Assumes 
+ และอีก 	 and 
+ ข้อ	 more
+กำลังคำนวณ…	Computing…
+เลือก	Choose
+เปลี่ยน 	Change 
+ตอนนี้ไม่มีอะไรในบิลด์ใช้เงื่อนไขนี้	Nothing in the build uses this condition now
+ไม่มีเงื่อนไขที่ตรง	No matching condition
+กำลังสลับอาวุธ…	Swapping weapons…
+ถืออาวุธเซ็ต 	Hold weapon set 
+ว่าง	Empty
+แสดงทุกแต้ม	Show all points
+ และเน้นแต้มของเซ็ตนี้ แต้มใหม่จะลงเซ็ตนี้	 and highlight its points; new points go to this set
+เน้นแต้มผังหลัก	Highlight the main tree
+หลัก	Main
+เซ็ต 	Set 
+แต้มใหม่จะลงเซ็ต 	New points go to set 
+ (ใช้ได้ 	 (up to 
+ แต้ม)	 points)
+ตั้ง 	Set 
+ โหนดเป็น 	 passives to 
+ แล้ว · DPS 	 · DPS 
+โหนด Attribute ที่เลือกไว้	Attribute passives taken
+ดูโหนดที่เลือก 	Show the passives set to 
+ดูโหนดที่ยังไม่ได้เลือก	Show the passives not set yet
+ยังไม่ระบุ 	Not set: 
+ โหนดนี้ในโค้ดไม่ได้บอกว่าเลือกอะไร PoB จึงไม่นับ ถ้ารู้ว่าในเกมเลือกอะไรไว้ ตั้งที่นี่ได้ หรือคลิกขวาที่โหนดทีละจุด	 passives. The code does not say what they give, so PoB does not count them. If you know, set them here, or right-click each one.
+ตั้งทั้งหมดเป็น 	Set all to 
+เพิ่งใช้ 	Recently used 
+).replace(/^(ศัตรู|ตัวเรา) not /, 	).replace(/^(Enemy|You) not /, 
+1 ไม่ 	1 not 
+เงื่อนไข: 	Condition: 
+ตอนนี้ไม่นับ	Not counted now
+ แต่บิลด์ทำได้จาก 	 but the build can do it through 
+ทำได้จาก 	Can be done through 
+ได้จากของที่ใส่อยู่	Comes from an item worn
+นับตามที่ตั้งไว้ แต่ไม่เจออะไรในบิลด์ที่ทำให้เกิดแน่ๆ	Counted as set, but nothing in the build surely causes it
+บิลด์นี้ทำเกราะศัตรูแตกได้ (	This build can break the enemy's armour (
+) แต่ Config ไม่ได้ติ๊ก Armour Broken ตัวเลขจึงอาจต่ำกว่าจริง	) but Armour Broken is not ticked in Config, so the numbers may be too low
+ติ๊กเมื่อในเกมเกราะบอสแตกหมดเกือบตลอด	Tick it if the boss's armour is fully broken nearly all the time
+ ระวัง: 	 Careful: 
+ ใช้เกราะแตกทิ้ง ตัวเลขหลังติ๊กจะสูงกว่าจริงถ้าไม่ได้ทำให้แตกใหม่	 uses broken armour up, so the numbers after ticking are too high unless you break it again
+ติ๊กให้แล้วคิดใหม่	Tick it and compute again
+Config ตั้ง Rage ไว้ 	Config sets Rage to 
+แต่บิลด์นี้มีได้ถึง 	but this build can have up to 
+ ตัวเลขจึงต่ำกว่าตอน Rage เต็ม	 so the numbers are below those at full Rage
+เท่าเพดานพอดี	exactly the maximum
+ และ 	 and 
+ จะดูเหมือนไม่ช่วยอะไร	 will seem to do nothing
+ตั้งเป็นเต็มเมื่อในเกม Rage เต็มเกือบตลอด (ได้จาก 	Set it to full if Rage is full nearly all the time in game (it comes from 
+) PoB จะตัดให้ไม่เกินเพดานเอง	). PoB cuts it to the maximum itself.
+ตั้ง Rage เต็ม	Set full Rage
+บิลด์นี้ดูดเลือดหรือมานาได้	This build can leech life or mana
+ แต่ Config ไม่ได้ติ๊ก 	 but Config does not tick 
+ โบนัสอย่าง 	 so bonuses such as 
+ จึงไม่ถูกคิด	 are not counted
+ติ๊กเมื่อตอนตีบอสดูดอยู่เกือบตลอด	Tick it if you are leeching nearly all the time while hitting a boss
+แก้ Config แล้ว · DPS 	Config changed · DPS 
+นับอยู่แล้ว	Counted already
+ยังไม่นับ	Not counted yet
+: Config ติ๊กไว้แล้ว ตัวเลขจึงเท่ากันไม่ว่าจะใส่ชิ้นนี้หรือไม่	: ticked in Config already, so the numbers are the same with or without this item
+: ต้องติ๊กใน Config ถึงจะเห็นผล ถ้าติ๊ก DPS 	: must be ticked in Config to show. When ticked, DPS 
+ (คิดเหมือนติดตลอดเวลา)	 (as if it were on all the time)
+ · ต้องติ๊ก 	 · needs 
+ ใน 	 ticked in 
+ ถึงจะเห็นผล	 to show
+ปิดแผน	Close the plan
+ไม่เจอแผนที่ดีกว่าบิลด์ตอนนี้ ลองเพิ่มแต้มหรือเปลี่ยนเป้าหมาย	No plan is better than the build now. Try more points or another goal.
+ หรือปิดตัวเลือกไม่นับโหนดที่เงื่อนไขไม่แน่นอน	 Or turn off leaving out uncertain passives.
+แผน: เพิ่ม 	Plan: add 
+ ถอด 	, remove 
+ โหนด	 passives
+รักษาไว้ไม่ได้: 	Could not be kept: 
+ โหนดในแผนนี้ได้ผลเพราะ Config ตั้งไว้ ไม่เจอว่าบิลด์ทำเองได้ ถ้าไม่แน่ใจ ติ๊ก 	 passives of this plan work only because Config says so; the build does not seem to cause it. If unsure, tick 
+ แล้วหาแผนใหม่	 and find a plan again
+ แต้ม	 points
+ข้ามเพราะเงื่อนไขไม่แน่นอน เช่น 	Left out as uncertain, e.g. 
+ใช้แผนนี้	Use this plan
+กำลังปรับ…	Changing…
+สลับเซ็ตของ	Swapped the item set
+สลับอาวุธเป็นชุด 	Swapped to weapon set 
+ปรับเจม	Changed gems
+เปลี่ยนของ	Changed items
+ตั้งเลเวล 	Set the level to 
+เปลี่ยนสกิลหลัก	Changed the main skill
+ และ	 and
+ เลเวล 	 level 
+ แต้ม · asc 	 points · asc 
+ · แต้มเกินเลเวล	 · more points than the level gives
+ใช้ไป: ผังหลัก 	Used: main tree 
+ + เซ็ตที่ลงมากสุด 	 + largest weapon set 
+ + Weapon Mastery ฟรี 1	 + 1 free Weapon Mastery
+nมีให้ใช้: เลเวล 	nAvailable: level 
+ + เควสต์ 	 + quests 
+ + Mastery ฟรี 1	 + 1 free Mastery
+ + แต้มโบนัสของลีก (Martyr) 1	 + 1 league bonus point (Martyr)
+Tree เก่า 	Old tree 
+ · แปลงเป็น 	 · convert to 
+ใช้ 	Uses 
+ จากราว 	 of about 
+กลุ่ม 	Group 
+อัป 	Take 
+ถอด 	Remove 
+ติดต่อโปรแกรมไม่ได้ กำลังลองใหม่…	Cannot reach the program. Trying again…
+Attribute (ยังไม่ระบุ)	Attribute (not set)
+ไม่ได้บอกว่าเลือก Str, Dex หรือ Int จึงไม่ถูกนับใน PoB	The code does not say Str, Dex or Int, so PoB does not count it
+โหนดเล็ก	Small passive
+ช่อง Jewel	Jewel socket
+ · มีอยู่แล้ว	 · taken
+ · ใช้ 	 · costs 
+ · อาวุธเซ็ต 	 · weapon set 
+ · จะลงเซ็ต 	 · goes to set 
+ถอด	Remove
+อัป	Take
+ถอดโหนดนี้	Remove this passive
+ให้โหนดนี้เป็น 	Make this passive give 
+ดูหรือเปลี่ยนเม็ดนี้	See or change this jewel
+ใส่เม็ดในช่องนี้	Put a jewel in this socket
+เลือกเซ็ตอาวุธ	Choose a weapon set
+อยู่เซ็ตนี้	In this set
+แทน 	Replaces 
+ อยู่เซ็ต 	 is in set 
+คลิกเพื่อเลือกเซ็ตอาวุธ	Click to choose a weapon set
+อัป Manifold Master ก่อน	Take Manifold Master first
+คลิกเพื่อย้ายเซ็ตหรือถอด	Click to move it to another set or remove it
+DPS เท่าเดิม	Same DPS
+คลิกเพื่อ	Click: 
+จะถืออาวุธคู่นี้ไม่ได้ ของที่หลุด: 	These weapons could no longer be held together. Coming off: 
+ · หลุด: 	 · coming off: 
+กำลังย้อน…	Undoing…
+คัดลอกแล้ว นำไป Import ใน PoB ได้เลย	Copied. Import it in PoB.
+กำลังลองทีละโหนด…	Trying passive by passive…
+PoB กำลังลองโหนดให้ อาจใช้เวลาสักครู่	PoB is trying passives, this may take a moment
+กำลังสร้าง…	Creating…
+: เลือก ascendancy	: choose an ascendancy
+ยังไม่เลือก	Not chosen yet
+กำลังเปิดบิลด์…	Opening the build…
+แปลง Tree 	Convert Tree 
+ เป็น 	 to 
+PoB กำลังลองแปลงให้ดูก่อน…	PoB is trying the conversion first…
+โหนดเล็ก 	small: 
+เก็บไว้ได้ 	Kept: 
+ ไม่มีโหนดที่หายไป	 No passive is lost
+โหนดที่หายไป	Passives lost
+ได้แต้มคืน 	Points returned: 
+ ใช้ 	. Use 
+ ช่วยลงแต้มใหม่ได้	 to spend them
+ตัวเลขหลังแปลง	Numbers after converting
+โหนดใหญ่ที่ข้อความเปลี่ยน 	Larger passives with changed text: 
+เดิม: 	Before: 
+ใหม่: 	Now: 
+ผังเก่ายังอยู่ในบิลด์ เปิดดูได้ใน PoB และกดย้อนกลับได้	The old tree stays in the build: PoB can open it, and undo brings it back
+กำลังแปลง…	Converting…
+แปลงเป็น Tree 	Converted to Tree 
+ แล้ว	
+ · มีแต้มว่างเพิ่ม 	 · unspent points: 
+เท่าเดิม	No change
+ยังไม่มีรายงาน เปิด Claude ในโฟลเดอร์ของ studio แล้วพิมพ์ /audit ตามด้วยโค้ด PoB และเป้าหมาย รายงานที่ได้จะมาอยู่ตรงนี้	No reports yet. Open Claude in the studio folder and type /audit with your PoB code and goal. The report will appear here.
+ เป็นเจม Lineage ใช้ได้ 	 is a Lineage gem, allowed in 
+ สกิล แต่บิลด์นี้ใส่ไว้ 	 skills, but this build has it in 
+ ในเกมทำไม่ได้	, which the game does not allow
+ กับ 	 and 
+ เป็นซัพพอร์ตหมวดเดียวกัน ใส่ในสกิลเดียวกันไม่ได้	 are supports of the same category and cannot be in one skill
+เลเวลเจม	Gem level
+เลเวล	Level
+เปลี่ยน	Change
+ซัพพอร์ต 	Supports 
+ · สกิลมาจากไอเทมหรือ passive	 · skill from an item or passive
+ใช้กับอาวุธชุดไหน	Which weapon set to use
+ทุกชุด	All sets
+ชุด 	Set 
+ชุดอาวุธของสกิลนี้	Weapon set of this skill
+ตั้งเป็นสกิลหลัก	Make main skill
+คุ้มไหม	Worth it?
+ดูว่าแต่ละเจมให้เท่าไร และอัปตัวไหนคุ้ม	See what each gem gives and which one to level
+ดูว่าเจมของ 	Are the gems of 
+ คุ้มไหม	 worth it?
+หาซัพพอร์ต	Find supports
+ยังไม่มีสกิล เพิ่มสกิลแรกด้านล่าง	No skills yet. Add the first one below.
+ต้องมี	Needs
+ใช้แล้วหมด	Used up
+ขัดกัน	Conflicts
+PoB ไม่นับ	Not counted by PoB
+ใช้อยู่แล้ว	In use
+ใช้ได้เมื่อ	Works when
+ศัตรู 	Enemy 
+ตัวเรา 	You 
+ระยะห่างจากศัตรูที่พอดี	The right distance from the enemy
+Heavy Stun เรียก 	Heavy Stun triggers 
+1 ซึ่งไม่ได้รวมใน DPS	1, which is not in the DPS
+ไม่มีตัวเลขใน PoB ผลของเจม: 	No number in PoB. What the gem does: 
+1 ทิ้งตั้งแต่ฮิตแรก จาก 	1 up on the first hit, of 
+2 ฮิตต่อการใช้ 1 ครั้ง ฮิตที่เหลือไม่ได้โบนัส	2 hits per use. The other hits get no bonus.
+ใช้ Fully Broken Armour ทิ้ง แต่ Config นับว่าเกราะศัตรูแตกตลอด DPS นี้จึงสูงเกินจริง ถ้าไม่ได้ทำให้เกราะแตกใหม่ก่อนทุกฮิต	Uses Fully Broken Armour up, but Config counts the enemy's armour as always broken, so this DPS is too high unless you break it again before every hit
+สกิลนี้จะทำเกราะแตกเองไม่ได้อีก ซึ่งเป็นหน้าที่ของ 	This skill can no longer break armour itself, which is the job of 
+ต้องเคลื่อนที่ระยะหนึ่งก่อนถึงจะใช้สกิลได้ แต่ PoB คิดเหมือนใช้ได้ตลอด	You must move some distance before the skill can be used, but PoB counts it as always usable
+1 แต่ PoB คิดเหมือนใช้ได้ตลอด	1, but PoB counts it as always usable
+1 เป็นเจม Lineage ที่ใช้อยู่ใน 	1 is a Lineage gem already used in 
+2 แล้ว	2
+1 เป็นหมวดเดียวกับ 	1 is of the same category as 
+2 ที่อยู่ในสกิลนี้ ใส่คู่กันไม่ได้	2 in this skill; they cannot be used together
+ (ตอนนี้ตั้งว่ามี)	 (now set as present)
+ (ตอนนี้ตั้งว่าไม่มี)	 (now set as absent)
+อาวุธเซ็ต 	Weapon set 
+ จะขาด 	 would lack 
+จำนวนเป้า	Targets
+มานา	Mana
+PoB กำลังลองซัพพอร์ตทุกตัว…	PoB is trying every support…
+ ด้วยอะไรดี	: what helps most
+ซัพพอร์ตที่ช่วยได้	Supports that help
+ลองแล้ว 	Tried 
+ ตัว ตอนนี้ DPS ของสกิลนี้ 	 gems. DPS of this skill now: 
+ (สกิลนี้ไม่มีดาเมจเอง วัดจากสกิลหลัก)	 (this skill deals no damage itself; measured on the main skill)
+เรียงแบบฟาร์ม: ดาเมจ × พื้นที่ × จำนวนเป้า	Sorted for mapping: damage × area × targets
+เรียงแบบบอส: ดาเมจตัวเดียว	Sorted for bosses: damage to one target
+ กดชื่อเพื่อเทียบก่อนใส่	 Press a name to compare before adding
+กำลังใส่…	Equipping…
+ใส่ 	Added 
+เฉลี่ย 	averaged over 
+ ฮิต	 hits
+ครบเงื่อนไข	Conditions met
+ไม่มีเงื่อนไข	No conditions
+ทำให้ขาด: 	Would lack: 
+ตอนนี้	Now
+ใส่แทน 	Put in place of 
+ลองครบ 	Tried 
+ ตัวแล้ว ไม่มีตัวไหนทำให้ตัวเลขของสกิลนี้ดีขึ้น	 gems. None makes the numbers of this skill better.
+PoB ว่าดี แต่ได้โบนัสแค่ฮิตแรก 	Good in PoB, but the bonus is on the first hit only: 
+ ตัว	 gems
+ใส่	Add
+PoB บอก DPS 	PoB says DPS 
+ แต่เฉลี่ยทั้ง 	 but averaged over all 
+ ฮิตได้ 	 hits it is 
+ใส่เพิ่มไม่ได้ในเกม 	Cannot be added in game: 
+Lineage ที่สกิลอื่นใช้อยู่ หรือหมวดซ้ำกับที่ใส่แล้ว	Lineage used by another skill, or a category this skill has already
+ไม่มีดาเมจเอง	No damage of its own
+ แทน 	 in place of 
+ถ้าแทน 	If it replaces 
+ถ้าย้ายมา	If moved here
+มีผลกับบิลด์นี้ แต่ PoB ไม่นับ 	Affects this build, but PoB does not count it: 
+PoB กำลังลองใหม่…	PoB is trying again…
+PoB กำลังลองถอดและอัปทีละเจม…	PoB is removing and levelling gem by gem…
+DPS ของสกิลนี้ 	DPS of this skill 
+สกิลนี้ไม่มีดาเมจเองใน PoB	This skill deals no damage of its own in PoB
+อัปเจมตัวไหนคุ้ม	Which gem to level
+ · เกิน 20 ต้องมาจาก corrupt หรือของที่เพิ่มเลเวล	 · above 20 needs corruption or an item that adds levels
+ไอเทมให้สกิลนี้มา เลเวลจึงอยู่กับไอเทม	An item grants this skill, so its level belongs to the item
+เจมในสกิลนี้เต็มแล้ว	The gems of this skill are at their highest level
+ซัพพอร์ตที่ใส่อยู่คุ้มแค่ไหน	What the supports in use are worth
+ถ้าถอด DPS 	Without it, DPS 
+เท่าเดิม (มีผลกับค่าอื่น)	No change (affects other numbers)
+ · ครบเงื่อนไขให้ 	 · conditions met by 
+ ไม่มีเงื่อนไขให้ 	 nothing meets the condition 
+PoB ไม่นับ: 	Not counted by PoB: 
+ยังไม่มีซัพพอร์ต	No supports yet
+กำลังเพิ่ม…	Adding…
+ (ชุด II)	 (set II)
+ (ชุด III)	 (set III)
+ถ้าถอดชิ้นนี้ออก	Without this item
+อยู่กับอาวุธเซ็ต 	With weapon set 
+ สกิลหลักตอนนี้ไม่ได้ใช้เซ็ตนี้	; the main skill does not use this set now
+ในช่องของชิ้นนี้	In the sockets of this item
+◆ รูนหรือ enchant 	◆ runes or enchants: 
+ บรรทัด (โค้ดไม่ได้เก็บชื่อรูน)	 lines (the code does not keep rune names)
+: ว่าง กดเพื่อเลือกของ	: empty, press to choose an item
+ว่าง กดเพื่อดูว่าใส่อะไรดี	Empty. Press to see what fits best.
+ (กำลังใช้)	 (in use)
+เปิด 	Open 
+กำลังสลับเซ็ต…	Swapping sets…
+คัดลอกเซ็ตนี้ไปลองแบบใหม่	Copy this set to try something new
+กำลังคัดลอกเซ็ต…	Copying the set…
+คัดลอกเป็นเซ็ตใหม่แล้ว ลองเปลี่ยนของได้เลย	Copied as a new set. Change its items freely.
++ เซ็ต 	+ Set 
+คัดลอก	Copy
+ลบเซ็ตนี้	Delete this set
+กำลังลบ…	Deleting…
+ลบ 	Deleted 
+ แล้ว กดย้อนกลับได้	. Undo brings it back
+ถืออาวุธชุด 	Hold weapon set 
+ชุดอาวุธที่ถือ	Weapon set held
+Jewel บนผัง 	Jewels on the tree: 
+ เม็ด	
+ มี 	 with 
+ ไม่มีของในมือรอง แต่ช่องของเซ็ตอื่นใส่ 	 has no off-hand, but another set has 
+ อยู่ ในเกมใช้ชิ้นเดียวกันหลายเซ็ตได้ แต่โค้ดบอกไว้แค่เซ็ตเดียว	 in that slot. In game one item can serve several sets, but the code names only one.
+ใส่ในเซ็ต 	Put in set 
+ ด้วย	 too
+ ในเซ็ต 	 in set 
+ ให้โบนัสตาม Charm ที่ใส่ แต่บิลด์นี้ยังไม่มี Charm ตัวเลขจึงยังไม่ครบ กดช่อง Charm แล้วเลือกให้ตรงกับในเกม	 gives bonuses per charm worn, but this build has no charms, so the numbers are not complete. Press a charm slot and choose what you wear in game.
+สกิลหลัก 	The main skill 
+ ใช้อาวุธชุด 	 uses weapon set 
+ อยู่ ตัวเลขจึงคิดจากชุดนั้น 	, so the numbers are for that set 
+ให้ใช้ชุด 	Use set 
+กำลังดึงขวดและ Charm…	Copying flasks and charms…
+ ก็ไม่มีขวดและ Charm ลองเลือกบิลด์อื่น	 has no flasks or charms either. Try another build.
+ดึงขวดและ Charm จาก 	Flasks and charms from 
+ มา 	 copied: 
+ ชิ้น	 items
+ ใช้อาวุธเซ็ต 	 uses weapon set 
+ต้องเลือกไว้อย่างน้อยหนึ่งสกิล	Choose at least one skill
+DPS ที่เห็นเป็นค่าเฉลี่ยของสกิลที่เลือก ทุกสกิลมีน้ำหนักเท่ากัน	The DPS shown is the average of the chosen skills, all with the same weight
+ระวัง: 	Careful: 
+ ที่จะถอดออกเป็นตัวให้ Rage (	 would come off, and it gives Rage (
+ยังได้จาก 	Rage still comes from 
+ แต่จะขึ้นช้าลง ซึ่ง DPS ที่แสดงไม่ได้หักให้	 but builds more slowly, which the DPS shown does not take off
+และไม่มีอย่างอื่นให้ Rage แล้ว	and nothing else gives Rage
+ กดย้อนกลับได้	. Undo brings it back
+ลองใส่	Try
+ปรับแต่ง	Edit
+ห้องทดลอง Jewel	Jewel lab
+เทียบ Affinity ครบ 97 แบบ (Pale)	Compare all 97 Affinities (Pale)
+วิเคราะห์ Time-Lost	Analyse Time-Lost
+Undying Hate / Heroic Tragedy (เม็ดที่มีเลข)	Undying Hate / Heroic Tragedy (jewels with a number)
+Grand Spectrum (ใส่กี่เม็ด สีไหนดี)	Grand Spectrum (how many, which colour)
+Pale Sovereign's Demand: เทียบกับของที่ใส่	Pale Sovereign's Demand: compared with the items worn
+คือชุดที่ใส่อยู่แล้ว	is what you wear now
+ชุดที่ดีที่สุดแบบไม่เสียอะไร	Best without losing anything
+แรงสุดถ้ายอมเสียอย่างอื่น	Strongest if you accept a loss
+ (ใส่อยู่)	 (worn)
+ของ 	Items: 
+ ชิ้น ได้ 	, bonuses: 
+ จาก 	 of 
+ ข้อ PoB ไม่คิด)	 not counted by PoB)
+ถัดไปที่ 	Next at 
+ ชิ้น: 	 items: 
+ไม่มี Affinity ที่ตรงกับคำค้น	No Affinity matches
+ทีละ Affinity	One Affinity at a time
+คิดเมื่อมีข้อนั้นข้อเดียว เทียบกับ Pale เปล่าในช่องเดียวกัน นับของที่สกิลหลักใช้ (เซ็ต 	Each counted alone, against an empty Pale in the same socket, with the items the main skill uses (set 
+PoB กำลังลองครบ 97 แบบ…	PoB is trying all 97…
+: ทางไปโบนัสถัดไป	: the way to the next bonus
+ขาดอีก 	Items still needed: 
+ ชิ้น · PoB ไม่มีตัวเลขให้ข้อนี้	 · PoB has no number for this one
+หาทางถึงข้อนี้	Find a way to this one
+ · ว่าง	 · empty
+เปลี่ยนเป็น 	Change to 
+ให้มี 	Have 
+ต้องเลเวล 	Needs level 
+ ชิ้นพร้อมกัน	 items at once
+ตอนนี้นับได้ 	Counted now: 
+ไม่มี	None
+ นับเฉพาะ mod ของไอเทม รูนและ enchant ไม่นับ	. Only the item's own mods count, not runes or enchants.
+โบนัสที่ยังไม่ถึง	Bonuses not reached
+ทำพร้อมกัน	Do together
+เปลี่ยนชิ้นไหนได้บ้าง	Which items could change
+เป็นเป้าไว้หาของ ค่ากลาง ไม่ได้แปลว่ามีขายหรือราคาเท่าไร mod ที่เสียไปบางอย่าง เช่น leech ไม่ขึ้นใน DPS/EHP	A target to look for, at middle rolls. It does not mean one is for sale, or its price. Some mods lost, such as leech, do not show in DPS or EHP.
+ไม่มีชิ้นไหนเปลี่ยนได้	No item can change
+PoB กำลังลองทีละชิ้น…	PoB is trying item by item…
+วงของช่องนี้: Small, Medium, Large กด Esc หรือคลิกผังเพื่อปิด	Circles of this socket: Small, Medium, Large. Press Esc or click the tree to close.
+Time-Lost: อะไรคุ้มกับช่องไหน	Time-Lost: what is best in which socket
+ช่องที่ใส่ 	Socket with 
+ช่องว่าง 	Empty socket 
+เม็ดที่วางมา: 	The jewel pasted: 
+ได้ 	Reaches 
+% ของเม็ดที่ดีที่สุดที่หาได้สำหรับช่องนี้	% of the best jewel possible for this socket
+แต่ละบรรทัดช่วยเท่าไรในช่องแรก	What each line gives in the first socket
+บิลด์นี้ยังไม่ได้อัปช่อง Jewel บนผัง	This build has no jewel socket on the tree yet
+ย้ายเม็ดที่มีอยู่	Move the jewels you have
+ ไป	 to 
+ย้ายให้เลย	Move them
+กำลังย้าย…	Moving…
+ย้ายแล้ว · DPS 	Moved · DPS 
+ที่ใส่อยู่ถูกช่องแล้ว สลับแบบอื่นไม่ดีกว่านี้	The jewels are in the best sockets already; no swap is better
+ เล็ก 	 small 
+ โหนดซ้อนกับวงของเม็ดอื่น PoB นับให้เม็ดเดียว	 passives overlap with another jewel's circle; PoB counts them for one jewel only
+ดูวงบนผัง	Show the circles on the tree
+ หรือ 	 or 
+ วง 	 circle 
+mod ที่ควรมองหา	Mods to look for
+ค่าต่อ 1 โหนดในวง คูณจำนวนโหนดแบบเดียวกันในวงของช่อง	Value per passive in the circle, times the passives of that kind in the socket's circle
+ช่อง Jewel ที่ยังไม่ได้อัป	Jewel sockets not taken yet
+ห่าง 	Distance: 
+โหนดที่มีแล้วในวง 	Passives taken in the circle 
+เม็ดด้านล่างเป็นเป้าไว้หา คิดค่ากลาง ไม่ได้แปลว่ามีขาย ตัวเลขเทียบกับบิลด์ตอนนี้	The jewels below are targets, at middle rolls. They do not mean one is for sale. Numbers are against the build now.
+PoB กำลังลองทุก mod ในทุกช่อง ใช้เวลาราว 10 วินาที…	PoB is trying every mod in every socket, about 10 seconds…
+เจอ 	Found 
+ ในร้านหรือมีอยู่แล้ว วางข้อความที่คัดลอกมา (Ctrl+C ในเกม)	 in a shop, or have one? Paste its copied text (Ctrl+C in game)
+ข้อความของ 	Text of 
+Grand Spectrum: ใส่กี่เม็ด สีไหนดี	Grand Spectrum: how many, which colour
+ได้รวม 	Total 
+ (เหลือ 	 (left 
+ถอดออก: 	Take off: 
+ใส่ในช่องว่าง ไม่ต้องถอดอะไร	Goes in an empty socket, nothing comes off
+เสียโบนัส Affinity ของ Pale 	Loses Affinity bonuses of Pale: 
+ลองใส่ชุดนี้	Try this mix
+ใส่ Grand Spectrum 	Grand Spectrum worn: 
+ เม็ดแล้ว · DPS 	 · DPS 
+ทุกเม็ดนับ Grand Spectrum ที่ใส่ทั้งหมด ใส่ 3 เม็ดจึงได้รวม 9 เท่าของเม็ดเดียว ตัวเลขคิดทั้งชุดพร้อมกัน ในช่องที่เสียน้อยที่สุด และหักของที่ต้องถอดแล้ว	Each jewel counts every Grand Spectrum worn, so three give 9 times one. The numbers are for the whole mix at once, in the sockets where it costs least, with what comes off taken away.
+ความอึด ค่าต้านทาน และ Spirit ไม่ลด (DPS อาจลด)	EHP, resistances and Spirit do not drop (DPS may)
+ทุกแบบทำให้อย่างใดอย่างหนึ่งต่ำกว่าตอนนี้ เพราะต้องถอดเม็ดที่ใส่อยู่	Every mix lowers something, because a jewel worn has to come off
+ความอึดหรือค่าต้านทานลดด้วย	EHP or resistances drop too
+PoB กำลังลองทุกแบบในทุกช่อง…	PoB is trying every mix in every socket…
+Undying Hate / Heroic Tragedy: คุ้มเสี่ยงไหม	Undying Hate / Heroic Tragedy: worth the gamble?
+ ใน	 in 
+เปลี่ยน Notable ที่อัปแล้ว 	Notables taken that change: 
+ ตัว: 	: 
+ไม่มี Notable ที่อัปแล้วในวง	No notable taken in the circle
+ ตัวในวงกลายเป็น Tribute	 in the circle become Tribute
+ เทียบกับตอนนี้: ดวงแย่ 	. Against now: unlucky 
+ · กลางๆ 	 · typical 
+ · ดวงดี 	 · lucky 
+ตัวที่อยากได้: 	Best to get: 
+มี Keystone ในวง ชื่อผู้นำบนเม็ดที่ดีสุดคือ 	A Keystone is in the circle. The best leader's name on the jewel is 
+โอกาสดีขึ้น 	Chance of a gain 
+ไม่ถึง 1	under 1
+เลขบนเม็ดคำนวณล่วงหน้าไม่ได้ เพราะเกมให้เซิร์ฟเวอร์เป็นคนสุ่ม ด้านล่างจึงเป็นโอกาสโดยประมาณ จากการลองทุก Notable ที่ออกได้ใน PoB แล้วจำลอง 4,000 เม็ด	The number on the jewel cannot be computed ahead: the game's server decides. Below are estimated odds, from trying every possible notable in PoB and simulating 4,000 jewels.
+ใส่อยู่: 	Worn: 
+ยังไม่ได้บอกว่า Notable 	Not told yet what these notables became: 
+ ตัวกลายเป็นอะไร PoB จึงยังคิดเป็นตัวเดิม	. PoB still counts them as before.
+ใส่ผลครบทุก Notable แล้ว	Every notable is filled in
+ใส่ผลที่เห็นในเกม	Enter what you see in game
+PoB กำลังลอง Notable ทุกตัวในทุกช่อง ใช้เวลาราว 10 วินาที…	PoB is trying every notable in every socket, about 10 seconds…
+Undying Hate หรือ Heroic Tragedy	Undying Hate or Heroic Tragedy
+เม็ดนี้เปลี่ยนอะไรบ้าง	What does this jewel change
+ช่องที่ใส่	Socket with
+อยู่ในเซ็ตอาวุธอื่น ไม่นับกับสกิลหลัก	In another weapon set, not counted for the main skill
+ยังไม่รู้	Not known yet
+ยังไม่รู้ 	Not known yet: 
+ ตัว คิดเป็นตัวเดิมไปก่อน	, counted as before for now
+ กลายเป็น 	 becomes 
+ใส่เม็ดนี้	Wear this jewel
+บันทึกผล	Save the result
+ใส่แล้ว · DPS 	Worn · DPS 
+ข้อความนี้ไม่ใช่ Undying Hate หรือ Heroic Tragedy	This text is not Undying Hate or Heroic Tragedy
+ใส่เม็ดนี้ในเกม ชี้ Notable แต่ละตัวในวง แล้วเลือกชื่อใหม่ที่เห็นให้ตรงกัน	Wear the jewel in game, point at each notable in its circle, and choose the new name you see
+ได้อยู่	Active
+ยังไม่ถึง	Not reached
+PoB ไม่คิด	Not counted by PoB
+ของที่มี 	Items with 
+ได้โบนัส 	Bonuses: 
+หาทางถึงโบนัสถัดไป	Find a way to the next bonus
+Affinity (คิดที่เซ็ต 	Affinity (for set 
+ ที่สกิลหลักใช้)	, used by the main skill)
+ เสีย 	 loses 
+ (มีของ 	 (has 
+ ชิ้น ต้องมี 	 items, needs 
+ · ระวัง: 	 · careful: 
+ และโบนัส Affinity อีก 	 and Affinity bonuses: 
+ถอดออก	Take off
+กำลังถอด…	Taking off…
+ช่องนี้ยังว่าง	This slot is empty
+ปรับแต่งชิ้นนี้	Edit this item
++ สร้างไอเทมเอง	+ Make an item
+PoB กำลังลองใส่ทีละชิ้น…	PoB is trying each item…
+Charm ที่ใส่ได้ 	Charms that fit: 
+ แบบ	 kinds
+ บรรทัดใต้ชื่อคือโบนัสที่ได้ผ่าน 	. The line under a name is the bonus through 
+ แบบซ้ำไม่ได้เพิ่ม	. A repeated kind adds nothing.
+ไม่มี Charm ที่ตรงกับคำค้น	No charm matches
+Unique ที่ใส่ช่องนี้ได้ 	Uniques for this slot: 
+ แสดง 	, showing the first 
+ ชิ้นแรก	
+ คิดที่ค่า roll กลาง ของ Rare ให้วางข้อความในช่องลองไอเทม	. At middle rolls. For a rare, paste its text in the box for trying an item.
+ไม่มี Unique ที่ตรงกับคำค้นในช่องนี้	No unique in this slot matches
+ (PoB ไม่นับ)	 (not counted by PoB)
+ (ต้องติ๊กใน Config ถึงจะเห็นผล)	 (must be ticked in Config to show)
+ใส่อยู่ช่องอื่นแล้ว โบนัสไม่ซ้อน	Worn in another slot; the bonus does not stack
+แต่งไอเทม · 	Edit item · 
+ไม่มีตัวเลือกที่ตรง	No option matches
+แสดง 80 จาก 	Showing 80 of 
+ พิมพ์ค้นหาเพื่อกรอง	. Type to filter.
+เลือก base	Choose a base
+กำลังโหลด…	Loading…
+ แบบ ตัวที่เลเวลถึงแล้วอยู่ก่อน	 kinds, those your level allows first
+rune ในรูที่	rune in socket 
+เลือก 	Choose 
+PoB กำลังลองทีละตัว…	PoB is trying them one by one…
+ ตัวเลือก เทียบกับไอเทมตอนนี้	 options, against the item now
+ คิดที่ค่า roll กลาง	 at middle rolls
+ tier สูงสุดที่เลเวลนี้ใส่ได้ ปรับได้ทีหลัง	, highest tier for this level, can be changed later
+จำกัด 	Limit 
+ อัน (Limited to: 	 (Limited to: 
+แย่ลง: 	Worse: 
++ เลือก	+ Choose
+เอาออก 	Remove 
+ค่า roll 	Roll of 
+ถ้าใส่แทน 	If it replaces 
+ถ้าใส่ช่องนี้	If worn in this slot
+แย่ลงกว่าเดิม: 	Worse than before: 
+ใส่ช่อง 	Wear in 
+เปลี่ยน base	Change base
+Tier ของ 	Tier of 
+ค่า roll	Roll
+เต็มทุกค่า	Highest rolls
+Mod บนไอเทม	Mods on the item
++ เพิ่ม mod	+ Add a mod
+ของที่คัดลอกมา PoB ไม่รู้ว่า mod ไหนเป็น Prefix หรือ Suffix จำนวนที่ใส่ได้จริงต้องดูในเกม	For a copied item PoB does not know which mods are prefixes or suffixes; how many really fit must be seen in game
+รู 	Socket 
+ลดรู	Fewer sockets
+เพิ่มรู	More sockets
+ corrupt แล้ว	 is corrupted
+ (ช่องว่าง)	 (empty socket)
+ตัวเลขนี้ยังไม่รวม Notable ที่เม็ดเปลี่ยน ใช้ Undying Hate / Heroic Tragedy ในแท็บไอเทม	This number does not include the notables the jewel changes. Use Undying Hate / Heroic Tragedy in the Items tab.
+ปรับแต่งก่อนใส่	Edit before wearing
+PoB อ่านไอเทมนี้ไม่ได้ ต้องคัดลอกจากเกมภาษาอังกฤษ	PoB cannot read this item. It must be copied from the game in English.
+อ่านบิลด์	Read the build
+สร้างบิลด์	Created a build
+ลองโหนด	Tried passives
+ปรับโหนด	Changed passives
+หาแผน passive	Looked for a passive plan
+ใช้แผน	Used the plan
+ลองเจม	Tried a gem
+ดูว่าอัปเจมไหนคุ้ม	Checked which gem to level
+สรุปทุกสกิลและทุกเซ็ต	Summed up every skill and set
+เทียบกับอีกบิลด์	Compared with another build
+ตั้งโหนด attribute	Set attribute passives
+ลองไอเทม	Tried an item
+ดูโอกาสของ Timeless Jewel	Looked at Timeless Jewel odds
+เทียบ Grand Spectrum	Compared Grand Spectrum
+ใส่ Grand Spectrum	Wore Grand Spectrum
+ลอง Timeless Jewel	Tried a Timeless Jewel
+ใส่ Timeless Jewel	Wore a Timeless Jewel
+ใส่ไอเทม	Equipped an item
+ถอดไอเทม	Took off an item
+ลองแปลง tree	Tried converting the tree
+แปลง tree	Converted the tree
+ดึงขวดและ Charm	Copied flasks and charms
+แต่งไอเทม	Edited an item
+หา mod/rune	Looked for mods or runes
+จัดเซ็ตของ	Arranged item sets
+สลับอาวุธ	Swapped weapons
+ตั้งเลเวล	Set the level
+ขอโค้ด PoB	Asked for the PoB code
+เมื่อครู่	just now
+ วินาทีก่อน	 seconds ago
+ นาทีก่อน	 minutes ago
+ ชั่วโมงก่อน	 hours ago
+คัดลอกแล้ว	Copied
+คัดลอกไม่ได้	Could not copy
+ใช้งานล่าสุด: 	Last used: 
+ยังไม่มี AI ใช้งานใน 10 นาทีนี้	No AI has been active in the last 10 minutes
+ใช้งานล่าสุด 	Last used 
+ยังไม่มีโปรแกรมไหนต่อเข้ามาตั้งแต่เปิด studio	No program has connected since studio was opened
+ ไม่สำเร็จ: 	 failed: 
+ยังไม่มี	None yet
+พร้อมใช้ 	Ready, 
+ คำสั่ง	 commands
+ช่อง MCP ไม่ตอบ	The MCP address does not answer
+ถ้าเปิดแชทในโฟลเดอร์ของ studio ไม่ต้องใช้คำสั่งนี้ พิมพ์ /mcp แล้วอนุมัติ studio ได้เลย	In a chat opened in the studio folder this command is not needed: type /mcp and approve studio
+ถ้าเปิดในโฟลเดอร์ของ studio ให้ trust โฟลเดอร์แทน	In the studio folder, trust the folder instead
+โปรแกรมอื่นที่รองรับ MCP แบบ HTTP	Other programs that support MCP over HTTP
+ต่อแล้วให้เปิดแชทใหม่ และเปิด studio ก่อนเปิดแชททุกครั้ง	After connecting, open a new chat, and always open studio before the chat
+ทดสอบช่อง MCP	Test the MCP address
+ดูบิลด์ใน studio แล้วบอกจุดอ่อนที่ควรแก้ก่อน	Look at the build in studio and tell me what to fix first
+หา passive เพิ่มดาเมจ 10 แต้ม แล้วแสดงแผนบนหน้าเว็บ	Find 10 passives for more damage and show the plan on the page
+คัดลอกเซ็ตของเป็นเซ็ตใหม่ แล้วลองหา Unique ที่ดีกว่าในช่องแหวน	Copy the item set to a new set, then look for a better unique in the ring slots
+กำลังเซฟ…	Saving…
+เซฟเป็น 	Saved as 
+poe.ninja ไม่อนุญาตให้โปรแกรมอื่นดึงบิลด์จากลิงก์ เปิดลิงก์นี้ในเบราว์เซอร์ กด Copy ที่โค้ด Path of Building แล้วนำโค้ดมาวางแทน	poe.ninja does not let other programs read builds from a link. Open the link in your browser, press Copy at the Path of Building code, and paste the code here instead.
+นี่คือลิงก์ ให้วางตัวโค้ด PoB แทน	This is a link. Paste the PoB code itself instead.
+ ลงช่อง Charm ที่ว่างให้แล้ว เพราะโค้ดไม่ได้บอกว่าอยู่ช่องไหน	 into the free charm slots, because the code does not say which slot
+ เหลือที่ไม่มีช่อง: 	. No slot left for: 
+เปิดบิลด์จากไหน	Where to open a build from
+เริ่มบิลด์ใหม่	New build
+ค้นหาชื่อ อาชีพ สกิล หรือของ	Find by name, class, skill or item
+ค้นหาบิลด์ที่เซฟไว้	Find a saved build
+เลือกอาชีพ	Choose a class
+ยังไม่มีบิลด์ที่เซฟไว้ กด 	No saved builds yet. Press 
+ ด้านล่างของผังเพื่อเก็บบิลด์ที่เปิดอยู่	 below the tree to keep the open build
+ไม่มีบิลด์ที่ตรงกับคำค้น	No build matches
+เปิดอยู่	Open now
+บิลด์ใน PoB	Builds in PoB
++ เซฟบิลด์ที่เปิดอยู่	+ Save the open build
++ เริ่มบิลด์ใหม่	+ New build
+ดึงตัวละครจากบัญชี GGG ของคุณ	Bring characters from your GGG account
+เปิด Path of Building แล้วเปิดบิลด์ไหนก็ได้ ไปที่ Import/Export Build	Open Path of Building, open any build and go to Import/Export Build
+กด Authorize with Path of Exile แล้วล็อกอินในเบราว์เซอร์	Press Authorize with Path of Exile and log in in the browser
+เลือกตัวละคร กด Import ทั้ง Passive Tree and Jewels และ Items and Skills	Choose a character and import both Passive Tree and Jewels and Items and Skills
+กด Save ใน PoB แล้วกลับมาหน้านี้ กดแท็บนี้อีกครั้ง	Press Save in PoB, come back here and press this tab again
+Studio ไม่เห็นรหัสผ่านหรือการล็อกอินของคุณ อ่านแค่ไฟล์บิลด์ที่ PoB เซฟไว้ และไม่แก้ไฟล์พวกนั้น	Studio never sees your password or login. It only reads the build files PoB saved, and never changes them.
+เปลี่ยนชื่อ	Rename
+ลบ	Delete
+เลิกทำ	Undo
+ กลับมาแล้ว	 is back
+ยกเลิก	Cancel
+ชื่อใหม่	New name
+หาโฟลเดอร์บิลด์ของ PoB ในเครื่องนี้ไม่เจอ	The build folder of PoB was not found on this computer
+PoB ยังไม่มีบิลด์ที่เซฟไว้	PoB has no saved builds yet

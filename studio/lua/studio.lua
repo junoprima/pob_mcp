@@ -199,11 +199,12 @@ local function modOf(item, line, has)
 	end
 	return best and best.mod
 end
+local function isUnique(item) return item.rarity == "UNIQUE" or item.rarity == "RELIC" end
 -- Gives the lines of an item the tags they lack. Returns the lines nothing is known of, and whether something changed
 local function fillTags(item)
 	local unknown, changed, has = {}, false, {}
 	if not item.base then return unknown, changed end
-	local unique = (item.rarity == "UNIQUE" or item.rarity == "RELIC") and item.title and linesOfUnique(clean(item.title))
+	local unique = isUnique(item) and item.title and linesOfUnique(clean(item.title))
 	for _, k in ipairs({ "implicitModLines", "explicitModLines" }) do for _, l in ipairs(item[k] or {}) do has[shape(l.line)] = true end end
 	for _, k in ipairs({ "implicitModLines", "explicitModLines" }) do
 		for _, l in ipairs(item[k] or {}) do
@@ -244,7 +245,11 @@ local function tagItems()
 end
 local function open(s)
 	loadBuildFromXML(s.xml, s.name)
-	if not build.spec or launch.promptMsg then launch.promptMsg = nil; fail("PoB could not load this build") end
+	if not build.spec or launch.promptMsg then
+		-- PoB keeps the half-made passive tree of this build, and the next one trips over it
+		launch.promptMsg, build.treeTab = nil, nil
+		fail("PoB could not load this build")
+	end
 	name = s.name
 	if tagItems() then recalc() end
 	-- A skill that an item grants gets its group in the first calculation and its skill in the next
@@ -903,6 +908,13 @@ local MAX_SUPPORTS = 5
 local function group(i) return build.skillsTab.socketGroupList[tonumber(i) or -1] or fail("There is no skill group " .. tostring(i)) end
 local function gemName(g) return g.gemData and g.gemData.name or g.nameSpec or "" end
 local function effect(g) return g.gemData and g.gemData.grantedEffect or g.grantedEffect end
+local function about(ge) return type(ge.description) == "string" and clean(ge.description) or nil end
+-- The mods a gem brings to the skill it is in
+local function modsOf(gem)
+	local mods = new("ModList"):ModList()
+	pcall(build.calcsTab.calcs.mergeSkillInstanceMods, build.calcsTab.mainEnv, mods, { grantedEffect = effect(gem), level = gem.level or 1, quality = gem.quality or 0, srcInstance = gem, gemData = gem.gemData })
+	return mods
+end
 local function newGem(gd, level, quality)
 	return { nameSpec = gd.name, gemId = gd.id, skillId = gd.grantedEffectId, gemData = gd, level = level or build.skillsTab:ProcessGemLevel(gd), quality = quality or 0, count = 1,
 		enabled = true, enableGlobal1 = true, enableGlobal2 = true, corrupted = false, corruptLevel = 0 }
@@ -926,7 +938,7 @@ local function describeGroups()
 		for k, gem in ipairs(g.gemList) do
 			local ge = effect(gem) or {}
 			-- PoB's group for the Thorns of the build holds a gem without a name
-			gems[k] = { name = gemName(gem) ~= "" and gemName(gem) or clean(g.displayLabel or g.label or g.source or ""), level = gem.level, quality = gem.quality, enabled = gem.enabled ~= false, support = ge.support or false, lineage = ge.isLineage or nil, color = ge.color, text = type(ge.description) == "string" and clean(ge.description) or nil }
+			gems[k] = { name = gemName(gem) ~= "" and gemName(gem) or clean(g.displayLabel or g.label or g.source or ""), level = gem.level, quality = gem.quality, enabled = gem.enabled ~= false, support = ge.support or false, lineage = ge.isLineage or nil, color = ge.color, text = about(ge) }
 		end
 		out[i] = { label = clean(g.displayLabel or g.label), enabled = g.enabled ~= false, source = g.source and true or nil, gems = gems, sets = array({}) }
 		for set = 1, setCount() do if g["set" .. set] ~= false then table.insert(out[i].sets, set) end end
@@ -940,11 +952,10 @@ local function lineageAllowed()
 	local env = build.calcsTab.mainEnv
 	return env and env.modDB:Sum("BASE", nil, "MaxLineageCount") or 1
 end
-local function groupLabel(i) local g = build.skillsTab.socketGroupList[i] return g and clean(g.displayLabel or g.label) end
 local function holders(name, but)
 	local out = array({})
 	for k, g in ipairs(build.skillsTab.socketGroupList) do
-		if k ~= but then for i, x in ipairs(g.gemList) do if gemName(x) == name and (effect(x) or {}).support then out[#out + 1] = { group = k, skill = groupLabel(k), index = i }; break end end end
+		if k ~= but then for i, x in ipairs(g.gemList) do if gemName(x) == name and (effect(x) or {}).support then out[#out + 1] = { group = k, skill = label(k), index = i }; break end end end
 	end
 	return out
 end
@@ -987,7 +998,7 @@ local function gemConflicts()
 			for j = k + 1, ge.support and #g.gemList or 0 do
 				local other = effect(g.gemList[j])
 				if other and other.support and (gemName(g.gemList[j]) == n or sameCategory(ge, other)) then
-					out[#out + 1] = { kind = "same_category", name = n, with = gemName(g.gemList[j]), allowed = 1, used_in = array({ { group = i, skill = groupLabel(i), index = k }, { group = i, skill = groupLabel(i), index = j } }) }
+					out[#out + 1] = { kind = "same_category", name = n, with = gemName(g.gemList[j]), allowed = 1, used_in = array({ { group = i, skill = label(i), index = k }, { group = i, skill = label(i), index = j } }) }
 				end
 			end
 		end
@@ -1071,12 +1082,12 @@ local function gemLines(gem)
 	end
 	return out
 end
+-- One block, for these are used nowhere else and Lua takes no more than 200 locals in a file
+do
 local function warnings(gem, g)
 	local ge, env, out, seen = effect(gem), build.calcsTab.mainEnv, array({}), {}
 	local function add(kind, text, on) if not seen[kind .. text] then seen[kind .. text] = true; out[#out + 1] = { kind = kind, text = text, on = on } end end
-	local mods = new("ModList"):ModList()
-	pcall(build.calcsTab.calcs.mergeSkillInstanceMods, env, mods, { grantedEffect = ge, level = gem.level or 1, quality = gem.quality or 0, srcInstance = gem, gemData = gem.gemData })
-	for _, m in ipairs(mods) do
+	for _, m in ipairs(modsOf(gem)) do
 		for _, tag in ipairs(m) do
 			local enemy, vars = tag.actor == "enemy", tag.varList or { tag.var }
 			if tag.type == "Condition" or tag.type == "ActorCondition" then
@@ -1181,11 +1192,10 @@ local function usedUp(gem)
 	if not ge or not ge.support then return end
 	if usesUp[ge] == nil then
 		usesUp[ge] = false
-		local mods, eats = new("ModList"):ModList(), false
+		local eats = false
 		for _, l in ipairs(gemLines(gem)) do eats = eats or l:find("[Cc]onsume") and not l:lower():find("not to? ?consume") end
 		if eats then
-			pcall(build.calcsTab.calcs.mergeSkillInstanceMods, build.calcsTab.mainEnv, mods, { grantedEffect = ge, level = gem.level or 1, quality = gem.quality or 0, srcInstance = gem, gemData = gem.gemData })
-			for _, m in ipairs(mods) do for _, tag in ipairs(m) do if tag.type == "ActorCondition" and tag.actor == "enemy" and USED_UP[tag.var or ""] then usesUp[ge] = tag.var end end end
+			for _, m in ipairs(modsOf(gem)) do for _, tag in ipairs(m) do if tag.type == "ActorCondition" and tag.actor == "enemy" and USED_UP[tag.var or ""] then usesUp[ge] = tag.var end end end
 		end
 	end
 	return usesUp[ge] or nil
@@ -1261,11 +1271,9 @@ local function allWarnings(gem, g, i)
 end
 -- The gem's place in the group must hold the gem already. met and unmet: the skill's DPS with the gem's own conditions all true, and all false
 local function bothWays(calc, gem, dps)
-	local names, mods = array({}), new("ModList"):ModList()
+	local names, any = array({}), false
 	for _, w in ipairs(warnings(gem, { gemList = {} })) do if w.kind == "needs" then names[#names + 1] = w.text end end
-	pcall(build.calcsTab.calcs.mergeSkillInstanceMods, build.calcsTab.mainEnv, mods, { grantedEffect = effect(gem), level = gem.level or 1, quality = gem.quality or 0, srcInstance = gem, gemData = gem.gemData })
-	local any = false
-	for _, m in ipairs(mods) do any = any or depends(m) end
+	for _, m in ipairs(modsOf(gem)) do any = any or depends(m) end
 	if not any then return { met = dps, unmet = dps, conditions = names } end
 	local out = { conditions = names }
 	for _, mode in ipairs({ "met", "unmet" }) do
@@ -1343,12 +1351,12 @@ local function suggestFor(a)
 				local worth = worthOf(out, mode, dps)
 				ranked[#ranked + 1] = { gd = gd, worth = worth }
 				if usedUp(gem) and dps < (out.CombinedDPS or 0) * 0.999 and worthOf(out, mode) > baseWorth * 1.0005 then
-					wasted[#wasted + 1] = { name = gd.name, color = gd.grantedEffect.color, lineage = gd.grantedEffect.isLineage or nil, dps = num(out.CombinedDPS or 0), expected = num(dps), hits = hits, warnings = firstHitOnly(allWarnings(gem, g, at0), usedUp(gem), hits), text = type(gd.grantedEffect.description) == "string" and clean(gd.grantedEffect.description) or nil }
+					wasted[#wasted + 1] = { name = gd.name, color = gd.grantedEffect.color, lineage = gd.grantedEffect.isLineage or nil, dps = num(out.CombinedDPS or 0), expected = num(dps), hits = hits, warnings = firstHitOnly(allWarnings(gem, g, at0), usedUp(gem), hits), text = about(gd.grantedEffect) }
 				end
 				-- Good for something in this build that PoB gives no number for
 				if math.abs(worthOf(out, mode) / baseWorth - 1) < 0.0005 then
 					local w = allWarnings(gem, g, at0)
-					for _, x in ipairs(w) do if x.kind == "not_counted" then uncounted[#uncounted + 1] = { name = gd.name, color = gd.grantedEffect.color, lineage = gd.grantedEffect.isLineage or nil, warnings = w, text = type(gd.grantedEffect.description) == "string" and clean(gd.grantedEffect.description) or nil }; break end end
+					for _, x in ipairs(w) do if x.kind == "not_counted" then uncounted[#uncounted + 1] = { name = gd.name, color = gd.grantedEffect.color, lineage = gd.grantedEffect.isLineage or nil, warnings = w, text = about(gd.grantedEffect) }; break end end
 				end
 			end
 		end
@@ -1364,7 +1372,7 @@ local function suggestFor(a)
 				if worth <= baseWorth * 1.0005 then return end
 				local p, both = pick(out), bothWays(calc, gem, num(out.CombinedDPS or 0))
 				p.Targets = num(reached(out))
-				rows[#rows + 1] = { name = gd.name, dps = p.CombinedDPS, ehp = p.TotalEHP, mana = num((out.ManaCost or 0) - (o.ManaCost or 0)), color = ge.color, lineage = ge.isLineage or nil, worse = broken(p, base), text = type(ge.description) == "string" and clean(ge.description) or nil,
+				rows[#rows + 1] = { name = gd.name, dps = p.CombinedDPS, ehp = p.TotalEHP, mana = num((out.ManaCost or 0) - (o.ManaCost or 0)), color = ge.color, lineage = ge.isLineage or nil, worse = broken(p, base), text = about(ge),
 					value = num((worth / baseWorth - 1) * 100), expected = num(dps), hits = hits, met = both.met, unmet = both.unmet, conditions = both.conditions, stats = p, warnings = firstHitOnly(allWarnings(gem, g, at0), usedUp(gem), hits), weapon_sets = lacksMore(lacking(calc), lacks) }
 			end)
 		end
@@ -1399,7 +1407,7 @@ local function suggestFor(a)
 			local movable = why.kind == "lineage_used" and value > 0.05 and #why.used_in == why.allowed and (not a.replace or top.index == a.replace)
 			for _, w in ipairs(movable and blockers(h.gem, g, at0, top.index) or {}) do movable = movable and w.kind == "lineage_used" end
 			if why.kind == "lineage_used" or value > 0.05 and bars == 1 then
-				blocked[#blocked + 1] = { name = h.gd.name, kind = why.kind, why = why.text, used_in = why.used_in, allowed = why.allowed, index = why.kind == "same_category" and why.index or nil, instead_of = why.kind == "same_category" and top.instead_of or nil, value = value, dps = top and top.dps, color = ge.color, lineage = ge.isLineage or nil, text = type(ge.description) == "string" and clean(ge.description) or nil,
+				blocked[#blocked + 1] = { name = h.gd.name, kind = why.kind, why = why.text, used_in = why.used_in, allowed = why.allowed, index = why.kind == "same_category" and why.index or nil, instead_of = why.kind == "same_category" and top.instead_of or nil, value = value, dps = top and top.dps, color = ge.color, lineage = ge.isLineage or nil, text = about(ge),
 					move = movable and { to = { group = at0, skill = label(at0), before = base.CombinedDPS, after = top.dps, index = g.gemList[top.index] and top.index or nil, instead_of = top.instead_of } } or nil }
 			end
 		end
@@ -1557,6 +1565,7 @@ function M.gem_upgrades(a)
 		return { group = i, skill = label(i), stats = base, results = rows, note = "A skill gem above level 20 needs corruption, or gear and passives that add levels" }
 	end)
 end
+end
 
 -- ---------- items
 local function slots()
@@ -1565,6 +1574,10 @@ local function slots()
 		if (s.nodeId and build.spec.allocNodes[s.nodeId]) or (not s.nodeId and s:IsShown()) then out[#out + 1] = s end
 	end
 	return out
+end
+local function slotNamed(name)
+	for _, s in ipairs(slots()) do if s.slotName == name then return s end end
+	fail("There is no slot " .. tostring(name))
 end
 -- By name also the weapon slots of the sets not held now
 local function slotCalled(name)
@@ -1581,8 +1594,7 @@ local function itemLines(item)
 	end
 	return out
 end
-local describeItem
-function describeItem(s)
+local function describeItem(s)
 	local item = build.itemsTab.items[s.selItemId or 0]
 	local out = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, name = item and clean(item.title or item.name) or nil, base = item and item.baseName or nil, type = item and item.type or nil, rarity = item and item.rarity or nil, lines = item and itemLines(item) or nil }
 	if not item then return out end
@@ -1904,19 +1916,26 @@ function M.item_tip(a)
 	end
 	return res
 end
+-- Sorts rows with dps, ehp and name: what the goal asks for first
+local function better(goal)
+	local by, second = goal == "ehp" and "ehp" or "dps", goal == "ehp" and "dps" or "ehp"
+	return function(x, y)
+		if x[by] ~= y[by] then return x[by] > y[by] end
+		if x[second] ~= y[second] then return x[second] > y[second] end
+		return x.name < y.name
+	end
+end
 -- Every unique that fits a slot, by what it does to this build; rolls are the middle of their range
 function M.uniques(a)
 	need()
-	local slot
-	for _, s in ipairs(slots()) do if s.slotName == a.slot then slot = s end end
-	if not slot then fail("There is no slot " .. tostring(a.slot)) end
+	local slot = slotNamed(a.slot)
 	local calc, base, rows, q = build.calcsTab:GetMiscCalculator(), pick(build.calcsTab.mainOutput), array({}), (a.query or ""):lower()
 	local charm = slot.slotName:find("^Charm") ~= nil
 	local worn, giver = {}, charm and charmSource()
 	if charm then
 		for _, s in ipairs(slots()) do
 			local item = s.slotName:find("^Charm") and s ~= slot and build.itemsTab.items[s.selItemId or 0]
-			if item then worn[((item.rarity == "UNIQUE" or item.rarity == "RELIC") and item.title or item.baseName):lower()] = true end
+			if item then worn[(isUnique(item) and item.title or item.baseName):lower()] = true end
 		end
 	end
 	local function row(key, u, text)
@@ -1940,13 +1959,7 @@ function M.uniques(a)
 			end
 		end
 	end
-	local by = a.goal == "ehp" and "ehp" or "dps"
-	local second = by == "ehp" and "dps" or "ehp"
-	table.sort(rows, function(x, y)
-		if x[by] ~= y[by] then return x[by] > y[by] end
-		if x[second] ~= y[second] then return x[second] > y[second] end
-		return x.name < y.name
-	end)
+	table.sort(rows, better(a.goal))
 	local total = #rows
 	for i = total, 61, -1 do rows[i] = nil end
 	return { slot = a.slot, dps = base.CombinedDPS or 0, ehp = base.TotalEHP or 0, total = total, results = rows }
@@ -1954,10 +1967,6 @@ end
 
 -- ---------- making and changing an item: a draft is PoB's own item text, the build changes only when it is equipped
 local NONE = "None"
-local function slotNamed(name)
-	for _, s in ipairs(slots()) do if s.slotName == name then return s end end
-	fail("There is no slot " .. tostring(name))
-end
 local function newItem(a)
 	local entry
 	for _, list in pairs(build.data.itemBaseLists) do for _, b in ipairs(list) do if b.name:lower() == a.base:lower() then entry = entry or b end end end
@@ -2049,7 +2058,7 @@ local function setMods(item, ids, rolls)
 	end
 	-- Judged with the other mods on, as some open the way for others
 	local tags = {}
-	for id in pairs(item.affixes) do for _, have in ipairs(ids) do if id == have then for _, t in ipairs(item.affixes[id].tags or {}) do tags[t] = true end end end end
+	for _, id in ipairs(ids) do for _, t in ipairs(item.affixes[id].tags or {}) do tags[t] = true end end
 	for _, id in ipairs(ids) do if item:GetModSpawnWeight(item.affixes[id], tags) <= 0 then fail("This base cannot have " .. item.affixes[id][1]) end end
 	item:Craft()
 end
@@ -2255,12 +2264,7 @@ function M.item_options(a)
 			row(modText(f.mod), nil, it, { id = f.id, level = math.floor(f.mod.level * 0.8), affix = f.mod.type })
 		end
 	else fail("kind is prefix, suffix, mod, rune or corruption") end
-	local by, second = a.goal == "ehp" and "ehp" or "dps", a.goal == "ehp" and "dps" or "ehp"
-	table.sort(rows, function(x, y)
-		if x[by] ~= y[by] then return x[by] > y[by] end
-		if x[second] ~= y[second] then return x[second] > y[second] end
-		return x.name < y.name
-	end)
+	table.sort(rows, better(a.goal))
 	return { slot = a.slot, kind = kind, index = at, dps = now.CombinedDPS or 0, ehp = now.TotalEHP or 0, total = #rows, results = rows }
 end
 
@@ -2577,7 +2581,7 @@ do
 				local from = clean(item.title or item.name)
 				for _, l in ipairs(itemLines(item)) do sentences(l, from, said) end
 				if wildwood and s.slotName:find("^Charm") then
-					for _, l in ipairs(charmGrants((item.rarity == "UNIQUE" or item.rarity == "RELIC") and item.title or item.baseName)) do sentences(l.text, from, said) end
+					for _, l in ipairs(charmGrants(isUnique(item) and item.title or item.baseName)) do sentences(l.text, from, said) end
 				end
 			end
 		end
@@ -2765,7 +2769,7 @@ do
 		return out
 	end
 	-- What taking the item out of a slot costs in Rage. PoB takes Rage from the config, so no number shows it
-	function M.describe_rage(slotName, item)
+	local function rageLost(slotName, item)
 		local s = slotCalled(slotName)
 		local old = s and build.itemsTab.items[s.selItemId or 0]
 		if not old then return end
@@ -2813,13 +2817,12 @@ do
 		end
 		for _, l in ipairs(itemLines(item)) do look(l) end
 		if wildwood and item.base and item.base.type == "Charm" then
-			for _, l in ipairs(charmGrants((item.rarity == "UNIQUE" or item.rarity == "RELIC") and item.title or item.baseName)) do look(l.text, wildwood) end
+			for _, l in ipairs(charmGrants(isUnique(item) and item.title or item.baseName)) do look(l.text, wildwood) end
 		end
 		for _, id in ipairs(seen) do measure(id, seen[id]) end
 		return out
 	end
-	M.describe = { option_for = optionFor, rage_lost = M.describe_rage }
-	M.describe_rage = nil
+	M.describe = { option_for = optionFor, rage_lost = rageLost }
 end
 for k, v in pairs({ groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig,
 	conditions = conditionsOf, config_hints = configHints, needs_config = needsConfig }) do M.describe[k] = v end
@@ -2839,14 +2842,6 @@ do
 			for _, l in ipairs(item[k] or {}) do if item:CheckModLineVariant(l) then for _, t in ipairs(l.modTags or {}) do out[t] = true end end end
 		end
 		return out
-	end
-	local function better(goal)
-		local by, second = goal == "ehp" and "ehp" or "dps", goal == "ehp" and "dps" or "ehp"
-		return function(x, y)
-			if x[by] ~= y[by] then return x[by] > y[by] end
-			if x[second] ~= y[second] then return x[second] > y[second] end
-			return x.name < y.name
-		end
 	end
 	-- What breaks nothing first
 	local function soundFirst(first)
@@ -3052,7 +3047,7 @@ do
 				local title = item and clean(item.title or item.name) or nil
 				if old[tag] then res.have[#res.have + 1] = { slot = s.slotName, item = title }
 				else
-					local unique = item and (item.rarity == "UNIQUE" or item.rarity == "RELIC")
+					local unique = item and isUnique(item)
 					local why = not item and "empty" or unique and "unique" or (item.corrupted or item.mirrored) and "corrupted" or not item.affixes and "no_mods" or nil
 					res.lacking[#res.lacking + 1] = { slot = s.slotName, item = title, fixed = why }
 					local rows = {}
@@ -3175,6 +3170,10 @@ do
 			if n and n.nodesInRadius and not n.sinister then out[#out + 1] = s end
 		end
 		return out
+	end
+	local function socketNamed(name)
+		for _, s in ipairs(sockets()) do if s.slotName == name then return s end end
+		fail(tostring(name) .. " is not a jewel socket this build has taken")
 	end
 	local function timeLost(item) return item and item.base and item.base.type == "Jewel" and item.base.subType == "Radius" and item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" end
 	-- The passives the main skill's weapon set has, in the circle of a socket. but: passives another jewel's circle has as well
@@ -3456,9 +3455,8 @@ do
 	function M.move_jewels(a)
 		need()
 		local put, to, from, had = {}, {}, {}, describeAffinities()
-		local function socket(name) for _, s in ipairs(sockets()) do if s.slotName == name then return s end end fail(tostring(name) .. " is not a jewel socket this build has taken") end
 		for _, m in ipairs(a.moves or {}) do
-			local s, f = socket(m.slot), socket(m.from)
+			local s, f = socketNamed(m.slot), socketNamed(m.from)
 			if to[m.slot] or from[m.from] then fail("A socket is named twice") end
 			to[m.slot], from[m.from] = true, f.selItemId or 0
 			put[#put + 1] = { s, f.selItemId or 0 }
@@ -3466,9 +3464,9 @@ do
 		if #put == 0 then fail("Give the moves") end
 		for n in pairs(from) do
 			-- What leaves a socket nothing goes into leaves it empty; what stays may not be lost under a jewel put on it
-			if not to[n] then put[#put + 1] = { socket(n), 0 } end
+			if not to[n] then put[#put + 1] = { socketNamed(n), 0 } end
 		end
-		for _, m in ipairs(a.moves) do if from[m.slot] == nil and (socket(m.slot).selItemId or 0) ~= 0 then fail("The jewel in " .. m.slot .. " would be lost: name the two sockets both ways to exchange them") end end
+		for _, m in ipairs(a.moves) do if from[m.slot] == nil and (socketNamed(m.slot).selItemId or 0) ~= 0 then fail("The jewel in " .. m.slot .. " would be lost: name the two sockets both ways to exchange them") end end
 		local state = change(function() for _, p in ipairs(put) do p[1]:SetSelItemId(p[2]) end; build.itemsTab:PopulateSlots() end)
 		state.affinity_lost = affinityLost(had, state.affinities)
 		return state
@@ -3641,9 +3639,7 @@ do
 
 	-- The jewel of the text, or the one worn, with what was seen; checks the names
 	local function named(a, item)
-		local s
-		for _, o in ipairs(sockets()) do if o.slotName == a.slot then s = o end end
-		if not s then fail(tostring(a.slot) .. " is not a jewel socket this build has taken") end
+		local s = socketNamed(a.slot)
 		local j, c = jewelOf(item or build.itemsTab.items[s.selItemId or 0])
 		if not j then fail(item and "This is not Undying Hate or Heroic Tragedy" or a.slot .. " holds no Undying Hate or Heroic Tragedy: give its text") end
 		return s, j, c
@@ -3803,9 +3799,7 @@ do
 		local had, taken, put = describeAffinities(), {}, {}
 		if #(a.jewels or {}) == 0 or #a.jewels > MOST then fail("Give one to three jewels") end
 		for i, j in ipairs(a.jewels) do
-			local s
-			for _, o in ipairs(sockets()) do if o.slotName == j.slot then s = o end end
-			if not s then fail(tostring(j.slot) .. " is not a jewel socket this build has taken") end
+			local s = socketNamed(j.slot)
 			if taken[j.slot] then fail(j.slot .. " is named twice") end
 			taken[j.slot], put[i] = true, { s, spectrum(j.base) }
 		end
