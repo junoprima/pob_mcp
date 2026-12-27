@@ -15,6 +15,7 @@ use axum::{Json, Router};
 use engine::Engine;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -202,20 +203,78 @@ async fn mcp_post(State(app): Shared, headers: HeaderMap, body: Bytes) -> Respon
     }
 }
 
+/// The folder that holds `studio/pob-shim`, `pob2` and the builds: next to a released studio.exe, or the source folder in a debug build.
+fn home(exe: &Path) -> Option<PathBuf> {
+    let beside = exe.parent().map(Path::to_owned);
+    #[cfg(debug_assertions)]
+    let dirs = [beside, Some(Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))];
+    #[cfg(not(debug_assertions))]
+    let dirs = [beside];
+    dirs.into_iter().flatten().find(|d| d.join("studio/pob-shim").is_dir())
+}
+
+/// Opened by a player (double click or shortcut) and not by a script: the page opens by itself, and errors wait to be read.
+fn by_hand() -> bool {
+    !cfg!(debug_assertions) && !std::env::args().any(|a| a == "--no-open")
+}
+
+fn open_page(url: &str) {
+    if by_hand() {
+        let _ = std::process::Command::new("explorer.exe").arg(url).spawn();
+    }
+}
+
+/// Is the program on this port a studio already?
+async fn is_studio(url: String) -> bool {
+    let get = move || ureq::get(&url).config().timeout_global(Some(Duration::from_secs(3))).build().call().ok()?.body_mut().read_to_string().ok();
+    tokio::task::spawn_blocking(get).await.ok().flatten().is_some_and(|page| page.contains("<title>PoE2 Studio</title>"))
+}
+
+/// Brings `pob2` to the version of the player's own Path of Building. Without it the last copy is used.
+fn refresh_pob(root: &Path) {
+    let script = root.join("scripts/sync-pob.ps1");
+    // `npm run studio` has done this already for a debug build
+    if !cfg!(debug_assertions) && script.is_file() {
+        let _ = std::process::Command::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).arg("-IfChanged").status();
+    }
+}
+
 #[tokio::main]
-async fn main() -> Result<(), String> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let pob = root.join("../pob2").canonicalize().map_err(|_| "pob2 is missing: run scripts/sync-pob.ps1")?;
+async fn main() -> std::process::ExitCode {
+    let Err(e) = run().await else { return std::process::ExitCode::SUCCESS };
+    eprintln!("\n{e}");
+    if by_hand() && std::io::stdin().is_terminal() {
+        eprintln!("\nกด Enter เพื่อปิด");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    std::process::ExitCode::FAILURE
+}
+
+async fn run() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let root = home(&exe).ok_or("ไม่พบไฟล์ประกอบของ studio: แตก zip ทั้งไฟล์ก่อน แล้วเปิดจากโฟลเดอร์นั้น")?;
+    let port = std::env::var("STUDIO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7788u16);
+    let url = format!("http://127.0.0.1:{port}");
+    // Bind first: a second copy stops here instead of starting another engine
+    let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+        Ok(l) => l,
+        Err(_) if is_studio(url.clone()).await => {
+            println!("Studio เปิดอยู่แล้ว: {url}");
+            open_page(&url);
+            return Ok(());
+        }
+        Err(e) => return Err(format!("เปิดพอร์ต {port} ไม่ได้ อาจมีโปรแกรมอื่นใช้อยู่ ({e})")),
+    };
+    println!("กำลังเปิด PoE2 Studio…");
+    refresh_pob(&root);
+    let pob = root.join("pob2").canonicalize().map_err(|_| "ยังไม่มีข้อมูล Path of Building (pob2 is missing): เปิด Install.cmd หรือรัน scripts/sync-pob.ps1")?;
     // LuaJIT and PoB do not take the \\?\ form canonicalize gives
     let pob = Path::new(pob.to_string_lossy().trim_start_matches(r"\\?\")).to_owned();
-    let port = std::env::var("STUDIO_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7788u16);
-    // Bind first: a second copy stops here instead of starting another engine
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| format!("port {port}: {e}"))?;
     let trees = pob.join("TreeData");
-    let engine = Engine::start(&pob, &root.join("pob-shim"))?;
+    let engine = Engine::start(&pob, &root.join("studio/pob-shim"))?;
     // Counts from the clock, so a page left open over a restart sees that its number is old
     let rev = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_millis() as u64);
-    let store = store::Store::new(&root.join(".."));
+    let store = store::Store::new(&root);
     let app = Arc::new(App { agents: agents::Agents::new(store.settings()), pictures: pictures::Pictures::new(store.pictures()), engine, view: watch::Sender::new(View { rev, ..View::default() }), turn: Mutex::new(()), trees, store });
     let pob = app.engine.call("version", Value::Null).await?;
     let last = app.store.session();
@@ -224,7 +283,10 @@ async fn main() -> Result<(), String> {
         app.store.set_session_aside();
         app.change("new", json!({"class": "Ranger"})).await?;
     }
-    println!("Studio: http://127.0.0.1:{port}  (MCP: /mcp, Path of Building {})", pob["pob"].as_str().unwrap_or("?"));
+    println!("Studio: {url}  (MCP: /mcp, Path of Building {})", pob["pob"].as_str().unwrap_or("?"));
+    if by_hand() {
+        println!("เปิดหน้าต่างนี้ค้างไว้ระหว่างใช้งาน ปิดหน้าต่างเมื่อเลิกใช้");
+    }
     let router = Router::new()
         .route("/", get(|| async { Html(include_str!("../web/index.html")) }))
         .route("/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], include_str!("../web/app.js")) }))
@@ -238,6 +300,7 @@ async fn main() -> Result<(), String> {
         .route("/mcp", post(mcp_post))
         .layer(middleware::from_fn(local_only))
         .with_state(app);
+    open_page(&url); // the port is already listening: the page waits for the line below
     axum::serve(listener, router).await.map_err(|e| e.to_string())
 }
 
@@ -249,6 +312,15 @@ mod tests {
     fn art_names_cannot_leave_the_folder() {
         assert!(is_plain("1_0") && is_plain("skills_128_128_BC1"));
         assert!(!is_plain("..") && !is_plain("a/b") && !is_plain("a\\b") && !is_plain("c:") && !is_plain(""));
+    }
+
+    #[test]
+    fn a_released_studio_uses_the_folder_it_is_in() {
+        let dir = std::env::temp_dir().join(format!("studio-home-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("studio/pob-shim")).unwrap();
+        assert_eq!(home(&dir.join("studio.exe")), Some(dir.clone()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(home(&dir.join("studio.exe")).is_some_and(|d| d.join("pob2").is_dir() || d.join("studio/web").is_dir()), "a debug build falls back to the source folder");
     }
 
     #[test]

@@ -6,3 +6,4 @@ reports/
 .playwright-mcp/
 pob-live/
 studio/target/
+dist/

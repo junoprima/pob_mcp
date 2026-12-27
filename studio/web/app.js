@@ -376,7 +376,7 @@ $("reportsBtn").onclick = async () => {
     L.replaceChildren(...all.map((r) => { const s = Array.isArray(r.stats) ? r.stats.filter((x) => typeof x?.before === "number" && typeof x?.after === "number").slice(0, 2) : [];
       return el("a", { href: "/report/" + encodeURIComponent(r.name), target: "_blank", rel: "noopener" }, el("span", {}, el("b", { textContent: r.title || r.name }), el("small", { textContent: [r.subtitle, new Date(r.at * 1000).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })].filter(Boolean).join(" · ") }), r.verdict ? el("span", { className: "verdict", textContent: r.verdict }) : ""),
         el("span", { className: "side" }, ...s.map((x) => el("span", { className: x.after > x.before ? "up" : x.after < x.before ? "down" : "", textContent: `${x.label} ${x.after === x.before ? "เท่าเดิม" : pct(x.before, x.after)}` })))); }));
-    if (!all.length) L.append(el("p", { textContent: "ยังไม่มีรายงาน เปิด Claude ในโฟลเดอร์ pob_mcp แล้วพิมพ์ /audit ตามด้วยโค้ด PoB และเป้าหมาย รายงานที่ได้จะมาอยู่ตรงนี้" }));
+    if (!all.length) L.append(el("p", { textContent: "ยังไม่มีรายงาน เปิด Claude ในโฟลเดอร์ของ studio แล้วพิมพ์ /audit ตามด้วยโค้ด PoB และเป้าหมาย รายงานที่ได้จะมาอยู่ตรงนี้" }));
   } catch (e) { L.replaceChildren(el("p", { className: "down", textContent: e.message })); }
 };
 
@@ -616,8 +616,8 @@ async function testMcp(e) {
   b.disabled = false;
 }
 $("aiHow").append(
-  el("details", { open: true }, el("summary", { textContent: "Claude Code" }), copyRow(`claude mcp add --scope user --transport http studio ${MCP}`), el("small", { textContent: "ถ้าเปิดแชทในโฟลเดอร์ pob_mcp ไม่ต้องใช้คำสั่งนี้ พิมพ์ /mcp แล้วอนุมัติ studio ได้เลย" })),
-  el("details", {}, el("summary", { textContent: "Codex" }), copyRow(`codex mcp add studio --url ${MCP}`), el("small", { textContent: "ถ้าเปิดในโฟลเดอร์ pob_mcp ให้ trust โฟลเดอร์แทน" })),
+  el("details", { open: true }, el("summary", { textContent: "Claude Code" }), copyRow(`claude mcp add --scope user --transport http studio ${MCP}`), el("small", { textContent: "ถ้าเปิดแชทในโฟลเดอร์ของ studio ไม่ต้องใช้คำสั่งนี้ พิมพ์ /mcp แล้วอนุมัติ studio ได้เลย" })),
+  el("details", {}, el("summary", { textContent: "Codex" }), copyRow(`codex mcp add studio --url ${MCP}`), el("small", { textContent: "ถ้าเปิดในโฟลเดอร์ของ studio ให้ trust โฟลเดอร์แทน" })),
   el("details", {}, el("summary", { textContent: "โปรแกรมอื่นที่รองรับ MCP แบบ HTTP" }), copyRow(MCP), copyRow(JSON.stringify({ mcpServers: { studio: { type: "http", url: MCP } } }))),
   el("div", { className: "line" }, el("small", { textContent: "ต่อแล้วให้เปิดแชทใหม่ และเปิด studio ก่อนเปิดแชททุกครั้ง" }), el("button", { textContent: "ทดสอบช่อง MCP", onclick: testMcp })));
 $("aiTry").append(...["ดูบิลด์ใน studio แล้วบอกจุดอ่อนที่ควรแก้ก่อน", "หา passive เพิ่มดาเมจ 10 แต้ม แล้วแสดงแผนบนหน้าเว็บ", "คัดลอกเซ็ตของเป็นเซ็ตใหม่ แล้วลองหา Unique ที่ดีกว่าในช่องแหวน"].map(copyRow));

@@ -1,5 +1,7 @@
 # PoE2 Studio
 
+**ภาษาไทย** | [English](README.en.md)
+
 หน้าเว็บสำหรับจัดบิลด์ Path of Exile 2 บนเครื่องของคุณเอง ใช้ engine ของ Path of Building (PoB) คำนวณจริง คุณคลิกปรับเอง หรือสั่ง Claude / Codex ในแชทก็ได้ ผลขึ้นบนหน้าเดียวกันทันที
 
 ![ผัง passive พร้อมแผนที่ระบบหาให้](docs/studio.jpg)
@@ -9,7 +11,19 @@
 - **ของ:** เซ็ตของ 1/2/3, อาวุธชุด I/II, ค้นหา Unique, สร้างหรือแต่งไอเทมเอง
 - **AI:** ต่อ Claude Code, Codex หรือโปรแกรมอื่นที่รองรับ MCP
 
-## ติดตั้ง (Windows)
+## ติดตั้ง (Windows 64 บิต)
+
+1. ติดตั้ง [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/releases/latest) ถ้ายังไม่มี
+2. ดาวน์โหลด `PoE2-Studio-…-windows-x64.zip` จาก [Releases](https://github.com/junoprima/pob_mcp/releases/latest) แล้วแตก zip ทั้งไฟล์ไว้ในโฟลเดอร์ที่จะเก็บถาวร
+3. ดับเบิลคลิก **`Install.cmd`** ตัวติดตั้งจะหา PoB, คัดลอกข้อมูลเกม (ประมาณ 460 MB), ตั้งค่า Claude Code / Codex, สร้างไอคอน แล้วเปิดหน้าเว็บให้
+
+ครั้งต่อไปเปิดจากไอคอน **PoE2 Studio** หน้าต่างสีดำคือตัวโปรแกรม ปิดเมื่อเลิกใช้
+
+- ถ้า Windows เตือน "Windows protected your PC" เพราะไฟล์ยังไม่ได้เซ็นดิจิทัล และคุณดาวน์โหลดจากหน้า Releases ข้างบน ให้กด **More info → Run anyway**
+- ไม่ต้องลง Rust หรือ Git ส่วน [Node.js](https://nodejs.org) 20 ขึ้นไปจำเป็นเฉพาะตัววิเคราะห์ `pob`, `poe2db` และหน้ารายงาน ลงทีหลังได้ แล้วเปิด `Install.cmd` อีกครั้ง
+- ย้ายโฟลเดอร์แล้วให้เปิด `Install.cmd` อีกครั้ง อัปเดตโดยแตก zip ใหม่ทับที่เดิม บิลด์ที่เซฟไว้ไม่หาย
+
+## ติดตั้งจากซอร์ส (นักพัฒนา)
 
 ต้องมีก่อน:
 
@@ -31,7 +45,7 @@ cd pob_mcp
 npm ci --ignore-scripts
 ```
 
-**2. บอกว่า PoB อยู่ที่ไหน** ใส่โฟลเดอร์ที่มีไฟล์ `Launch.lua` (ข้ามได้ถ้าอยู่ที่ `D:\Tools\Path of Building Community (PoE2)`)
+**2. บอกว่า PoB อยู่ที่ไหน** ข้ามได้ ปกติโปรแกรมหาเจอเอง ถ้าไม่เจอหรือมีหลายที่ ให้ใส่โฟลเดอร์ที่มีไฟล์ `Launch.lua`
 
 ```powershell
 $env:POB_SOURCE = 'C:\ที่อยู่\Path of Building Community (PoE2)'
@@ -99,7 +113,7 @@ claude mcp add --scope user --transport http studio http://127.0.0.1:7788/mcp
 tree, ไอเทม, mod, rune และเจมมาจาก PoB ทั้งหมด:
 
 1. รอ PoB ออกเวอร์ชันที่รองรับ แล้วอัปเดตโปรแกรม PoB
-2. ปิด studio และแชท AI ที่ต่ออยู่ แล้วรัน `npm run studio` ใหม่ ข้อมูลจะถูกคัดลอกให้เองเมื่อเวอร์ชันเปลี่ยน
+2. ปิด studio และแชท AI ที่ต่ออยู่ แล้วเปิด studio ใหม่ ข้อมูลจะถูกคัดลอกให้เองเมื่อเวอร์ชันเปลี่ยน
 
 เวอร์ชันที่ใช้อยู่แสดงใต้ชื่อบิลด์ ถ้าบิลด์ยังอยู่บน tree เก่าจะมีปุ่มสีแดง **แปลงเป็น …** กดเพื่อดูก่อนว่าโหนดไหนหายหรือเปลี่ยน และตัวเลขหลังแปลงเป็นเท่าไร แล้วค่อยยืนยัน (ย้อนกลับได้)
 
@@ -109,7 +123,7 @@ tree, ไอเทม, mod, rune และเจมมาจาก PoB ทั้
 
 นอกจาก `studio` แล้ว โปรเจกต์มี MCP อีกสองตัว: `pob` (วิเคราะห์ละเอียด) และ `poe2db` (คำอธิบายไทย/อังกฤษ)
 
-1. ใน `.mcp.json` (Claude) และ `.codex/config.toml` (Codex) เปลี่ยน `D:/Coding/pob_mcp` ทุกจุดเป็นโฟลเดอร์ของคุณ
+1. ถ้าใช้ `Install.cmd` ข้ามข้อนี้ได้ ถ้าติดตั้งจากซอร์ส ใน `.mcp.json` (Claude) และ `.codex/config.toml` (Codex) ให้เปลี่ยน `D:/Coding/pob_mcp` ทุกจุดเป็นโฟลเดอร์ของคุณ
 2. เปิด `claude` หรือ `codex` ในโฟลเดอร์นี้ Claude ให้พิมพ์ `/mcp` แล้วอนุมัติ ส่วน Codex ให้ trust โฟลเดอร์
 3. ส่งโค้ด PoB หรือลิงก์ pobb.in พร้อมบอกเป้าหมาย คำสั่งลัดใน Claude: `/audit` ตรวจทั้งบิลด์, `/tune` จูน passive, `/compare` เทียบสองบิลด์
 
@@ -123,7 +137,8 @@ tree, ไอเทม, mod, rune และเจมมาจาก PoB ทั้
 
 | อาการ | วิธีแก้ |
 |---|---|
-| `pob2 is missing` หรือ `No Path of Building in …` | ตรวจ `POB_SOURCE` ในข้อ 2 แล้วเปิด PowerShell ใหม่ |
+| `pob2 is missing` | เปิด `Install.cmd` (หรือ `npm run studio` ถ้าใช้ซอร์ส) |
+| `No Path of Building (PoE2) in …` | ตั้ง `POB_SOURCE` ให้ชี้ไปที่ PoB ของ PoE2 ไม่ใช่ PoE1 แล้วเปิด PowerShell ใหม่ |
 | `npm.ps1 cannot be loaded because running scripts is disabled` | พิมพ์ `npm.cmd` แทน `npm` เช่น `npm.cmd run studio` |
 | `linker link.exe not found` | ติดตั้ง Visual Studio Build Tools พร้อม C++ |
 | พอร์ต 7788 ถูกใช้อยู่ | `$env:STUDIO_PORT = '7799'; npm run studio` แล้วแก้พอร์ตใน MCP ด้วย |
@@ -148,8 +163,11 @@ Studio เปิดให้ใช้จากเครื่องของค�
 | `poe2db/` | MCP ค้น poe2db เก็บผลไว้ 7 วันใน `.data/` |
 | `vendor/pob-verdict/` | [Swih/pob-verdict](https://github.com/Swih/pob-verdict) 0.42.0 ไม่ได้แก้โค้ด |
 | `report/` | ตัวสร้างหน้ารายงาน ผลอยู่ใน `reports/` |
+| `scripts/setup.ps1` | ตัวติดตั้งที่ `Install.cmd` ใน zip เรียก |
 | `scripts/sync-pob.ps1` | คัดลอก PoB มาที่ `pob2/` รันเองได้ด้วย `powershell -ExecutionPolicy Bypass -File scripts/sync-pob.ps1` |
 | `AGENTS.md` | คู่มือการทำงานของ agent |
+
+สร้าง zip สำหรับแจก: `npm run release` ผลอยู่ใน `dist/`
 
 ทดสอบ: `npm test` และ `cargo test --manifest-path studio/Cargo.toml`
 
