@@ -5,11 +5,25 @@ local M, undo, mainOf = {}, {}, {}
 local name
 
 local STATS = { "CombinedDPS", "TotalEHP", "Life", "EnergyShield", "Mana", "Spirit", "SpiritUnreserved", "FireResist", "ColdResist",
-	"LightningResist", "ChaosResist", "Armour", "Evasion", "BlockChance", "CritChance", "Speed", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
+	"LightningResist", "ChaosResist", "Armour", "Evasion", "BlockChance", "CritChance", "Speed", "AverageHit", "AverageBurstDamage",
+	"AreaOfEffectRadiusMetres", "Duration", "HitRate", "ManaCost", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 local ATTR = { str = 1, dex = 2, int = 3 }
 
 local function fail(msg) error(msg, 0) end
 local function num(v) if type(v) == "number" and v == v and math.abs(v) < math.huge then return math.floor(v * 100 + 0.5) / 100 end end
+-- Skills usable with every weapon set are on the set of the main skill, as they are in game when it is used. PoB puts them
+-- on the set now held, so the Spirit they reserve would be missing from the numbers of a main skill of another set.
+-- askedSet: a set to compute whatever the main skill's is
+local askedSet
+do
+	local class = common.classes.SkillsTab
+	local first = class.GetSocketGroupWeaponSet
+	function class:GetSocketGroupWeaponSet(g)
+		local set = askedSet or first(self, self.socketGroupList[self.build.mainSocketGroup])
+		if not g or g["set" .. set] ~= false then return set end
+		return first(self, g)
+	end
+end
 local function clean(s) return (tostring(s or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")) end
 local function array(t) return setmetatable(t, { __jsontype = "array" }) end
 local function recalc() build.buildFlag = true; runCallback("OnFrame") end
@@ -17,6 +31,7 @@ local function need() if not name then fail("No build is open. Load or create on
 local function pick(out)
 	local t = {}
 	for _, k in ipairs(STATS) do t[k] = num(out[k]) or (type(out.MainHand) == "table" and num(out.MainHand[k])) or nil end
+	t.HitRate = num(out.HitSpeed) or t.Speed
 	return t
 end
 local function snapshot() return { xml = build:SaveDB("studio"), name = name } end
@@ -24,6 +39,8 @@ local function open(s)
 	loadBuildFromXML(s.xml, s.name)
 	if not build.spec or launch.promptMsg then launch.promptMsg = nil; fail("PoB could not load this build") end
 	name = s.name
+	-- A skill that an item grants gets its group in the first calculation and its skill in the next
+	for _, g in ipairs(build.skillsTab.socketGroupList) do if g.source and #(g.displaySkillList or {}) == 0 then recalc(); break end end
 end
 -- Runs a change; a failure puts the build back as it was
 local function change(f)
@@ -42,6 +59,43 @@ local function node(id)
 	if not n then fail("There is no passive " .. tostring(id) .. " on this tree") end
 	return n
 end
+local function setCount() local env = build.calcsTab.mainEnv return build.itemsTab:GetWeaponSetCount(env and env.modDB) end
+-- 0 is the main tree
+local function whichSet(n)
+	n = n or 0
+	if n < 0 or n > setCount() then fail("weapon_set is 1 to " .. setCount() .. ", or 0 for the main tree") end
+	return n
+end
+-- A point spent on the main tree is spent once; one of the weapon sets is spent once for a passive in every set, so the
+-- fullest set counts. Free passives (quest rewards, free masteries) cost nothing.
+local function cost()
+	local main, sets = 0, { 0, 0, 0 }
+	for _, n in pairs(build.spec.allocNodes) do
+		if n.type ~= "ClassStart" and n.type ~= "AscendClassStart" and not n.isFreeAllocate and not n.ascendancyName then
+			local m = n.allocMode or 0
+			if m > 0 then sets[m] = sets[m] + 1 else main = main + 1 end
+		end
+	end
+	return main + math.max(sets[1], sets[2], sets[3]), main, sets
+end
+local function mainOutput(k) return (build.calcsTab.mainOutput or {})[k] or 0 end
+local function setMax() return build.maxWeaponSets + mainOutput("PassivePointsToWeaponSetPoints") end
+-- As poe.ninja counts: a free Weapon Mastery is a point used and a point given
+local function points()
+	local used, main, sets = cost()
+	local _, asc = build.spec:CountAllocNodes()
+	local free = { 0, 0, 0 }
+	for _, n in pairs(build.spec.allocNodes) do if n.isFreeAllocate and (n.allocMode or 0) > 0 then free[n.allocMode] = free[n.allocMode] + 1 end end
+	local mastery = math.max(free[1], free[2], free[3])
+	local from = { level = build.characterLevel - 1, quests = build.maxWeaponSets, ascendancy = mainOutput("ExtraPoints"), free_mastery = mastery, league = 0 }
+	local at, list = from.level + from.quests + from.ascendancy + mastery, array({})
+	used = used + mastery
+	for i = 1, setCount() do list[i] = sets[i] end
+	-- In a league where a Martyr gave everyone a passive point. PoB does not know it; a build that spends one more than PoB's count has it
+	if used > at then from.league, at = 1, at + 1 end
+	return { used = used, main = main, weapon_sets = list, weapon_set_max = setMax(), at_level = at, from = from, over = math.max(0, used - at), ascendancy = asc }
+end
+local function label(i) local g = build.skillsTab.socketGroupList[i] return g and clean(g.displayLabel or g.label) end
 local function setAttribute(a)
 	if a and not ATTR[a] then fail("attribute is str, dex or int") end
 	build.spec.attributeIndex = ATTR[a or "str"]
@@ -99,34 +153,42 @@ function M.new(a) return replace(function()
 	recalc()
 end) end
 
-function M.load(a)
+local function readCode(a)
 	local xml = a.xml
 	if not xml and a.code then
 		local raw = common.base64.decode((a.code:gsub("%s", ""):gsub("-", "+"):gsub("_", "/")))
 		xml = raw and Inflate(raw)
 	end
 	if not xml or not xml:find("<PathOfBuilding2", 1, true) or not xml:find("<Build[%s>/]") then fail("This is not a Path of Building code for PoE2") end
+	return xml
+end
+function M.load(a)
+	local xml = readCode(a)
 	return replace(function() open({ xml = xml, name = a.name or "Imported build" }) end)
 end
 
 function M.state()
 	if not name then return { open = false } end
 	local spec = build.spec
-	local used, asc = spec:CountAllocNodes()
 	local nodes, sets, texts, skills = array({}), {}, {}, array({})
+	local choice = { str = 0, dex = 0, int = 0, other = 0, unset = array({}) }
 	for id, n in pairs(spec.allocNodes) do
 		nodes[#nodes + 1] = id
 		if (n.allocMode or 0) > 0 then sets[tostring(id)] = n.allocMode end
-		if n.isAttribute then texts[tostring(id)] = n.dn end
+		if n.isAttribute then
+			texts[tostring(id)] = n.dn
+			local k = ({ Strength = "str", Dexterity = "dex", Intelligence = "int" })[n.dn]
+			if n.dn == "Attribute" then table.insert(choice.unset, id) else choice[k or "other"] = choice[k or "other"] + 1 end
+		end
 	end
-	table.sort(nodes)
+	table.sort(nodes); table.sort(choice.unset)
 	for i, g in ipairs(build.skillsTab.socketGroupList) do skills[i] = clean(g.displayLabel or g.label) end
 	return {
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
-		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts,
-		points = { used = used, ascendancy = asc, at_level = build.characterLevel - 1 + build.maxWeaponSets }, skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
-		groups = M.describe.groups(), items = M.describe.items(), item_sets = M.describe.sets(),
-		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = build.itemsTab:GetWeaponSetCount(build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB),
+		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
+		points = points(), config = M.describe.config(), skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
+		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), weapons = M.describe.weapons(), item_sets = M.describe.sets(),
+		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = setCount(),
 	}
 end
 
@@ -187,59 +249,104 @@ function M.find(a)
 	return { total = total, nodes = out }
 end
 
--- Tree changes that are put back afterwards
+local function worn()
+	local t = {}
+	for _, s in ipairs(build.itemsTab.orderedSlots) do if not s.nodeId then t[s] = s.selItemId or 0 end end
+	return t
+end
+-- Losing Giant's Blood and the like makes PoB take off what can no longer be held
+local function takenOff(was)
+	local out = array({})
+	for s, id in pairs(was) do
+		if id ~= 0 and (s.selItemId or 0) == 0 then local i = build.itemsTab.items[id]; out[#out + 1] = { slot = s.slotName, name = i and clean(i.title or i.name) } end
+	end
+	table.sort(out, function(x, y) return x.slot < y.slot end)
+	return out
+end
+-- Tree changes that are put back afterwards, with the gear PoB took off on the way and the weapon sets it took from skills.
+-- Should anything else differ, the build is opened again as it was: build.spec is then a new one.
 local function dry(f)
 	need()
-	local spec, state = build.spec, build.spec:CreateUndoState()
+	local before, spec, state, was, ticked = snapshot(), build.spec, build.spec:CreateUndoState(), worn(), {}
+	for i, g in ipairs(build.skillsTab.socketGroupList) do ticked[i] = { g, g.set1, g.set2, g.set3 } end
 	local ok, res = pcall(f)
 	spec:RestoreUndoState(state)
 	spec:BuildAllDependsAndPaths()
+	for s, id in pairs(was) do if (s.selItemId or 0) ~= id then s:SetSelItemId(id) end end
+	for _, t in ipairs(ticked) do t[1].set1, t[1].set2, t[1].set3 = t[2], t[3], t[4] end
 	recalc()
+	if snapshot().xml ~= before.xml then open(before) end
 	if not ok then error(res, 0) end
 	return res
 end
 local function edit(a)
 	setAttribute(a.attribute)
+	local set = whichSet(a.weapon_set)
 	for _, id in ipairs(a.remove or {}) do drop(node(id)) end
 	-- Nearest first: a set of connected passives is then taken along its own links, not along another way of PoB's
 	local left = {}
 	for _, id in ipairs(a.add or {}) do left[#left + 1] = node(id) end
-	while #left > 0 do
-		local at = 1
-		for i, n in ipairs(left) do if (n.pathDist or 1000) < (left[at].pathDist or 1000) then at = i end end
-		take(table.remove(left, at))
-	end
+	build.spec.allocMode = set
+	local ok, err = pcall(function()
+		while #left > 0 do
+			local at = 1
+			for i, n in ipairs(left) do if (n.pathDist or 1000) < (left[at].pathDist or 1000) then at = i end end
+			take(table.remove(left, at))
+		end
+	end)
+	build.spec.allocMode = 0
+	if not ok then error(err, 0) end
 end
 
 function M.try(a)
-	local before, had = pick(build.calcsTab.mainOutput), allocated()
+	need()
+	local before, had, was = pick(build.calcsTab.mainOutput), allocated(), worn()
 	return dry(function()
 		edit(a); recalc()
 		local now = allocated()
-		return { before = before, after = pick(build.calcsTab.mainOutput), added = diff(now, had), removed = diff(had, now) }
+		return { before = before, after = pick(build.calcsTab.mainOutput), added = diff(now, had), removed = diff(had, now), unequipped = takenOff(was), config = M.describe.config() }
 	end)
 end
 function M.change(a)
 	need()
 	if #(a.add or {}) + #(a.remove or {}) == 0 then fail("Give the passives to add or remove") end
-	local had, before = allocated(), pick(build.calcsTab.mainOutput)
+	local had, before, was = allocated(), pick(build.calcsTab.mainOutput), worn()
 	local s = change(function() edit(a) end)
 	local now = allocated()
-	s.before, s.added, s.removed = before, diff(now, had), diff(had, now)
+	s.before, s.added, s.removed, s.unequipped = before, diff(now, had), diff(had, now), takenOff(was)
 	if #s.added + #s.removed == 0 then table.remove(undo); s.undo = #undo end
 	return s
 end
+-- What to look at, not an edit of the build: there is nothing to undo
 function M.main_skill(a)
+	need()
+	if not build.skillsTab.socketGroupList[a.group] then fail("There is no skill group " .. tostring(a.group)) end
+	build.mainSocketGroup = a.group
+	recalc()
+	return M.state()
+end
+-- Which attribute taken attribute passives give
+function M.attribute(a)
 	return change(function()
-		if not build.skillsTab.socketGroupList[a.group] then fail("There is no skill group " .. tostring(a.group)) end
-		build.mainSocketGroup = a.group
+		if not a.attribute then fail("attribute is str, dex or int") end
+		setAttribute(a.attribute)
+		if #a.nodes == 0 then fail("Give the attribute passives to change") end
+		for _, id in ipairs(a.nodes) do
+			local n = node(id)
+			if not n.isAttribute then fail(n.dn .. " (" .. id .. ") is not an attribute passive") end
+			if not n.alloc then fail("Passive " .. id .. " is not taken") end
+			build.spec:SwitchAttributeNode(n.id, ATTR[a.attribute])
+		end
+		build.spec:BuildAllDependsAndPaths()
 	end)
 end
 function M.undo()
 	if #undo == 0 then fail("Nothing to undo") end
+	local main, was = build.mainSocketGroup, label(build.mainSocketGroup)
 	local now, ok, err = snapshot(), pcall(open, undo[#undo])
 	if not ok then open(now); error(err, 0) end
 	table.remove(undo)
+	if build.mainSocketGroup ~= main and label(main) == was then build.mainSocketGroup = main; recalc() end
 	return M.state()
 end
 function M.export()
@@ -317,10 +424,33 @@ function M.plan(a)
 	local goal = GOALS[a.goal or "dps"] or fail("goal is dps, ehp or balanced")
 	local points, respec, reach = math.max(a.points or 0, 0), math.min(math.max(a.respec or 0, 0), 40), a.reach or 7
 	if points + respec == 0 then fail("Give points to spend or points to move") end
-	local spec, base, had = build.spec, pick(build.calcsTab.mainOutput), allocated()
+	local spec, base, had, set = build.spec, pick(build.calcsTab.mainOutput), allocated(), whichSet(a.weapon_set)
+	local uses = build.calcsTab.mainEnv.weaponSet
+	if set > 0 and set ~= uses then fail("The main skill uses weapon set " .. uses .. ", so passives of set " .. set .. " do nothing for its numbers. Choose a main skill of set " .. set .. " first (studio_main_skill).") end
 	if goal[1] > 0 and (base.CombinedDPS or 0) <= 0 then fail("The main skill does no damage in PoB, so there is no DPS to raise. Choose the main skill first.") end
 	local function score(o) return goal[1] * math.log(math.max(o.CombinedDPS or 0, 1e-6)) + goal[2] * math.log(math.max(o.TotalEHP or 0, 1e-6)) end
-	local start, budget = score(base), spec:CountAllocNodes() + points
+	local start, budget = score(base), cost() + points
+	local function left()
+		local _, main, sets = cost()
+		return set > 0 and math.min(budget - main, setMax()) - sets[set] or budget - main - math.max(sets[1], sets[2], sets[3])
+	end
+	-- Passives that let the off hand be held at all: PoB's calculator would keep the item on without them
+	local holds = {}
+	for flag, key in pairs({ GiantsBlood = "giantsBlood", InstrumentsOfPower = "instrumentsOfPower", LordOfTheWilds = "lordOfTheWilds", ArcaneArchery = "arcaneArchery" }) do
+		for _, slot in ipairs({ "Weapon 2", "Weapon 2 Swap", "Weapon 2 Set 3" }) do
+			local item = build.itemsTab.slots[slot] and build.itemsTab.items[build.itemsTab.slots[slot].selItemId or 0]
+			local state = { giantsBlood = true, instrumentsOfPower = true, lordOfTheWilds = true, arcaneArchery = true }
+			state[key] = false
+			if item and not build.itemsTab:IsItemValidForSlot(item, slot, build.itemsTab.activeItemSet, state) then holds[flag] = true end
+		end
+	end
+	local function needed(n) for flag in pairs(holds) do if n.modList and n.modList:Flag(nil, flag) then return true end end end
+	-- The way to a passive for the set planned; PoB's own may start from a passive of another set
+	local function wayTo(n)
+		local root = n.pathRoot and n.pathRoot.allocMode or 0
+		if set == 0 and root == 0 or #n.intuitiveLeapLikesAffecting > 0 then return n.path end
+		return spec:GetAllocationPath(n, set)
+	end
 	local calcs, rounds, seed, worth = 0, 0, 20251206, {}
 	local clock = os.clock()
 	local stop = clock + math.min(math.max(a.seconds or 10, 1), 60)
@@ -330,7 +460,7 @@ function M.plan(a)
 	local function leaves(pred)
 		local out = {}
 		for _, n in pairs(spec.allocNodes) do
-			if (n.type == "Normal" or n.type == "Notable" or n.type == "Keystone") and not n.ascendancyName and not n.isFreeAllocate and (n.allocMode or 0) == 0 and #n.depends == 1 and (not pred or pred(n)) then out[#out + 1] = n end
+			if (n.type == "Normal" or n.type == "Notable" or n.type == "Keystone") and not n.ascendancyName and not n.isFreeAllocate and (n.allocMode or 0) == set and #n.depends == 1 and not needed(n) and (not pred or pred(n)) then out[#out + 1] = n end
 		end
 		table.sort(out, function(x, y) return x.id < y.id end)
 		return out
@@ -339,7 +469,7 @@ function M.plan(a)
 	-- Spends what is left. worth remembers what a passive gave last time, so only the promising ones are computed again
 	local function fill(noise, till)
 		while true do
-			local left = budget - spec:CountAllocNodes()
+			local left = left()
 			if left <= 0 or os.clock() > till then return end
 			local calc, o = fresh()
 			local nowOut = pick(o)
@@ -348,9 +478,9 @@ function M.plan(a)
 			floor.ReqStr, floor.ReqDex, floor.ReqInt = nowOut.ReqStr, nowOut.ReqDex, nowOut.ReqInt
 			for _, n in pairs(spec.nodes) do
 				if not n.alloc and n.path and n.pathDist and n.pathDist >= 1 and n.pathDist <= math.min(left, reach) and not n.ascendancyName and not n.isQuestReward and not n.isOnlyWeaponSet
-					and (n.type == "Notable" or n.type == "Keystone" or n.type == "Normal") and not n.isAttribute then
-					local w = 1 + noise * random()
-					cands[#cands + 1] = { n = n, w = w, up = (worth[n.id] and random() > noise * 0.04) and worth[n.id] / n.pathDist * w or math.huge }
+					and (n.type == "Notable" or n.type == "Keystone" and set == 0 or n.type == "Normal") and not n.isAttribute then
+					local w, way = 1 + noise * random(), wayTo(n)
+					if way and #way > 0 and #way <= math.min(left, reach) then cands[#cands + 1] = { n = n, w = w, way = way, up = (worth[n.id] and random() > noise * 0.04) and worth[n.id] / #way * w or math.huge } end
 				end
 			end
 			table.sort(cands, function(x, y) if x.up ~= y.up then return x.up > y.up end return x.n.id < y.n.id end)
@@ -358,16 +488,16 @@ function M.plan(a)
 				if best and tried >= 10 and c.up <= best.v then break end
 				if os.clock() > till and best then break end
 				local add = {}
-				for _, p in ipairs(c.n.path) do add[p] = true end
+				for _, p in ipairs(c.way) do add[p] = true end
 				local out = calc({ addNodes = add })
 				calcs, tried = calcs + 1, tried + 1
 				local gain = score(out) - now
 				worth[c.n.id] = gain
-				local v = gain / c.n.pathDist * c.w
-				if gain > 1e-7 and (not best or v > best.v) and #broken(pick(out), floor) == 0 then best = { n = c.n, v = v } end
+				local v = gain / #c.way * c.w
+				if gain > 1e-7 and (not best or v > best.v) and #broken(pick(out), floor) == 0 then best = { n = c.n, v = v, way = c.way } end
 			end
 			if not best then return end
-			spec:AllocNode(best.n)
+			spec:AllocNode(best.n, best.way)
 			if not best.n.alloc then return end
 		end
 	end
@@ -378,7 +508,12 @@ function M.plan(a)
 	end
 	local found = dry(function()
 		setAttribute(a.attribute)
-		local asIs = spec:CreateUndoState()
+		spec.allocMode = set
+		-- The new points alone first: whatever the respec finds has to beat this, and a plan that fails in the end falls back on it
+		fill(0, math.max(stop, clock + 15))
+		local plain, asIs = judge(), spec:CreateUndoState()
+		local first = allocated()
+		if plain < start then plain = start end
 		for _ = 1, respec do
 			local calc, best = (fresh()), nil
 			for _, n in ipairs(leaves()) do
@@ -389,10 +524,9 @@ function M.plan(a)
 			if not best then break end
 			spec:DeallocNode(best.n)
 		end
-		fill(0, math.max(stop, clock + 20))
+		if respec > 0 then fill(0, math.max(stop, os.clock() + 10)) end
 		local top, state = judge(), spec:CreateUndoState()
-		-- Leaving the build alone always counts: a plan that lowers a defence is worse than none
-		if top <= start then top, state = start, asIs; spec:RestoreUndoState(state); spec:BuildAllDependsAndPaths() end
+		if top <= plain or moved() > respec then top, state = plain, asIs; spec:RestoreUndoState(state); spec:BuildAllDependsAndPaths() end
 		while os.clock() < stop do
 			rounds = rounds + 1
 			local want, last = 1 + math.floor(random() * math.min(9, points + respec)), nil
@@ -413,19 +547,26 @@ function M.plan(a)
 			else spec:RestoreUndoState(state); spec:BuildAllDependsAndPaths() end
 		end
 		local now = allocated()
-		return { diff(now, had), diff(had, now) }
+		return { { diff(now, had), diff(had, now) }, { diff(first, had), diff(had, first) } }
 	end)
-	local add, remove = found[1], found[2]
-	local res = { before = base, points_left = 0, calculations = calcs, rounds = rounds, seconds = num(os.clock() - clock), attribute = a.attribute or "str" }
+	spec.allocMode = 0
+	local res = { before = base, points_left = 0, calculations = calcs, rounds = rounds, seconds = num(os.clock() - clock), attribute = a.attribute or "str", weapon_set = set, config = M.describe.config() }
 	-- The numbers shown are those of the finished tree, computed the way the build will be
-	local final = (#add + #remove > 0) and M.try({ add = add, remove = remove, attribute = a.attribute }) or nil
-	if not final or score(final.after) <= start + 1e-6 or #broken(final.after, base) > 0 then
+	local final
+	for _, f in ipairs(found) do
+		final = #f[1] + #f[2] > 0 and M.try({ add = f[1], remove = f[2], attribute = a.attribute, weapon_set = set }) or nil
+		if final and score(final.after) > start + 1e-6 and #broken(final.after, base) == 0 then break end
+		final = nil
+	end
+	if not final then
 		res.add, res.remove, res.after, res.steps, res.worse, res.note = array({}), array({}), base, array({}), array({}), "Nothing better was found that keeps EHP, Life + ES, resistances, Spirit and attributes"
+		res.points_left = points
 		return res
 	end
 	res.add, res.remove, res.after, res.worse = final.added, final.removed, final.after, broken(final.after, base)
-	res.points_left = points + #final.removed - #final.added
+	res.points_left, res.unequipped = math.max(0, points + #final.removed - #final.added), final.unequipped
 	-- Steps: each notable with the way to it, the most per point first
+	spec = build.spec
 	local gone, open, todo, took = {}, {}, {}, {}
 	for _, id in ipairs(final.removed) do gone[spec.nodes[id]] = true end
 	for _, id in ipairs(final.added) do open[id] = true; todo[#todo + 1] = spec.nodes[id] end
@@ -497,10 +638,10 @@ local function describeGroups()
 		local gems = array({})
 		for k, gem in ipairs(g.gemList) do
 			local ge = effect(gem) or {}
-			gems[k] = { name = gemName(gem), level = gem.level, quality = gem.quality, enabled = gem.enabled ~= false, support = ge.support or false, color = ge.color, text = type(ge.description) == "string" and clean(ge.description) or nil }
+			gems[k] = { name = gemName(gem), level = gem.level, quality = gem.quality, enabled = gem.enabled ~= false, support = ge.support or false, lineage = ge.isLineage or nil, color = ge.color, text = type(ge.description) == "string" and clean(ge.description) or nil }
 		end
 		out[i] = { label = clean(g.displayLabel or g.label), enabled = g.enabled ~= false, source = g.source and true or nil, gems = gems, sets = array({}) }
-		for set = 1, build.itemsTab:GetWeaponSetCount(build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB) do if g["set" .. set] ~= false then table.insert(out[i].sets, set) end end
+		for set = 1, setCount() do if g["set" .. set] ~= false then table.insert(out[i].sets, set) end end
 	end
 	return out
 end
@@ -561,27 +702,194 @@ function M.gem(a)
 	end)
 end
 
--- Every support that fits the group, by what it does to that skill's damage in PoB
+-- What the DPS of a support leaves out: the conditions PoB counts it under, what it uses up, and what PoB does not count
+local SPOKEN = { ArmourFullyBroken = "Fully Broken Armour", ArmourBroken = "Broken Armour", LowLife = "Low Life", FullLife = "Full Life", HeavyStunned = "Heavy Stun" }
+local function spoken(var) return SPOKEN[var] or (var:gsub("(%l)(%u)", "%1 %2")) end
+local function gemLines(gem)
+	local out = {}
+	for _, set in ipairs((effect(gem) or {}).statSets or {}) do
+		local ok, lines = pcall(function() return (build.data.describeStats(calcLib.buildSkillInstanceStats(gem, effect(gem), set), set.statDescriptionScope)) end)
+		for _, l in ipairs(ok and lines or {}) do out[#out + 1] = clean(l) end
+	end
+	return out
+end
+local function warnings(gem, g)
+	local ge, env, out, seen = effect(gem), build.calcsTab.mainEnv, array({}), {}
+	local function add(kind, text, on) if not seen[kind .. text] then seen[kind .. text] = true; out[#out + 1] = { kind = kind, text = text, on = on } end end
+	local mods = new("ModList"):ModList()
+	pcall(build.calcsTab.calcs.mergeSkillInstanceMods, env, mods, { grantedEffect = ge, level = gem.level or 1, quality = gem.quality or 0, srcInstance = gem, gemData = gem.gemData })
+	for _, m in ipairs(mods) do
+		for _, tag in ipairs(m) do
+			local enemy, vars = tag.actor == "enemy", tag.varList or { tag.var }
+			if tag.type == "Condition" or tag.type == "ActorCondition" then
+				local on = false
+				for _, var in ipairs(vars) do on = on or (enemy and env.enemyDB or env.modDB):Flag(nil, "Condition:" .. var) or false end
+				if tag.neg then on = not on end
+				local names = {}
+				for i, var in ipairs(vars) do names[i] = spoken(var) end
+				if #names > 0 then add("needs", (enemy and "the enemy: " or "you: ") .. (tag.neg and "not " or "") .. table.concat(names, " or "), on) end
+			elseif (tag.type == "Multiplier" or tag.type == "MultiplierThreshold") and tag.var then
+				add("needs", (enemy and "the enemy: " or "you: ") .. spoken(tag.var) .. (tag.threshold and " " .. tag.threshold .. " or more" or ""), (enemy and env.enemyDB or env.modDB):Sum("BASE", nil, "Multiplier:" .. tag.var) > 0)
+			elseif tag.type == "DistanceRamp" then add("needs", "distance to the enemy") end
+		end
+	end
+	local lines = gemLines(gem)
+	for _, l in ipairs(lines) do
+		if l:find("[Cc]onsume") and not l:lower():find("not to? ?consume") then
+			add("consumes", l)
+			local armour = l:find("Broken Armour") and env.enemyDB:Flag(nil, "Condition:ArmourFullyBroken")
+			if armour then add("conflict", "It uses up Fully Broken Armour, but the config counts the enemy's Armour as broken all the time: this DPS is too high unless Armour is broken again before each hit") end
+		end
+		if l:find("[Cc]annot Break Armour") then
+			for _, other in ipairs(g.gemList) do
+				if other ~= gem and other.enabled ~= false and effect(other) and tostring(effect(other).description):find("Break Armour") then add("conflict", "The skill can no longer break Armour itself, which " .. gemName(other) .. " is there for") end
+			end
+		end
+	end
+	-- Skills that a Heavy Stun sets off: PoB counts none of those extra uses
+	local text = tostring(ge.description) .. table.concat(lines, " ")
+	if text:find("[Ss]tun") and not text:find("[Cc]annot be [%a ]*[Ss]tun") then
+		for _, other in ipairs(build.skillsTab.socketGroupList) do
+			for _, x in ipairs(other.gemList) do
+				local d = effect(x) and not effect(x).support and type(effect(x).description) == "string" and clean(effect(x).description) or ""
+				if d:find("[Tt]rigger[^.]*Heavy Stun") then add("not_counted", "Heavy Stun sets off " .. gemName(x) .. ", which PoB does not count in DPS") end
+			end
+		end
+	end
+	return out
+end
+
+-- With a mode, the mods of one gem that depend on something are left out ("unmet"), or count whatever the config says ("met")
+local condMode
+local DEPENDS = { Condition = true, ActorCondition = true, MultiplierThreshold = true, Multiplier = true, DistanceRamp = true }
+local function depends(m) for _, tag in ipairs(m) do if DEPENDS[tag.type] and (tag.type ~= "Multiplier" or tag.var) then return true end end end
+local function fresh()
+	local calcs = build.calcsTab.calcs
+	if not calcs.studioModes then
+		calcs.studioModes = true
+		local merge = calcs.mergeSkillInstanceMods
+		function calcs.mergeSkillInstanceMods(env, list, skill, ...)
+			local had = #list
+			merge(env, list, skill, ...)
+			if not condMode or skill.grantedEffect ~= condMode.effect then return end
+			for i = #list, had + 1, -1 do
+				local m = list[i]
+				if depends(m) then
+					if condMode.mode == "unmet" then table.remove(list, i)
+					else
+						local copy = {}
+						for k, v in pairs(m) do if type(k) ~= "number" then copy[k] = v end end
+						for _, tag in ipairs(m) do if tag.type ~= "Condition" and tag.type ~= "ActorCondition" and tag.type ~= "MultiplierThreshold" then copy[#copy + 1] = tag end end
+						list[i] = copy
+					end
+				end
+			end
+		end
+	end
+	return calcs.getMiscCalculator(build)
+end
+-- Runs f with a skill group as the main one and its gems free to change; everything is put back
+local function asMain(i, f)
+	local g, main = group(i), build.mainSocketGroup
+	local list = {}
+	for k, gem in ipairs(g.gemList) do list[k] = gem end
+	build.mainSocketGroup = i
+	local ok, res = pcall(f, g, main)
+	build.mainSocketGroup, condMode, askedSet = main, nil, nil
+	for k = #g.gemList, 1, -1 do g.gemList[k] = nil end
+	for k, gem in ipairs(list) do g.gemList[k] = gem end
+	build.skillsTab:ProcessSocketGroup(g)
+	recalc()
+	if not ok then error(res, 0) end
+	return res
+end
+-- What every weapon set lacks: attributes gear and gems ask for, and Spirit
+local function lacking(calc)
+	local out = {}
+	for set = 1, setCount() do
+		askedSet = set
+		local fine, o = pcall(calc, { weaponSet = set })
+		out[set] = {}
+		if fine and o then
+			for _, k in ipairs({ "Str", "Dex", "Int" }) do out[set][k] = math.max(0, (o["Req" .. k] or 0) - (o[k] or 0)) end
+			out[set].Spirit = math.max(0, -(o.SpiritUnreserved or 0))
+		end
+	end
+	askedSet = nil
+	return out
+end
+local function lacksMore(now, was)
+	local out = array({})
+	for set = 1, setCount() do
+		local miss = array({})
+		for _, k in ipairs({ "Str", "Dex", "Int", "Spirit" }) do
+			if (now[set][k] or 0) > (was[set][k] or 0) then miss[#miss + 1] = { what = k, short = num(now[set][k]) } end
+		end
+		out[set] = { set = set, missing = miss }
+	end
+	return out
+end
+-- Another skill holds this lineage support already
+local function lineageElsewhere(gem, i)
+	if not (effect(gem) or {}).isLineage then return end
+	for k, g in ipairs(build.skillsTab.socketGroupList) do
+		if k ~= i then for _, x in ipairs(g.gemList) do if gemName(x) == gemName(gem) then return { kind = "lineage_used", text = gemName(gem) .. " is a Lineage support already used in " .. label(k), group = k } end end end
+	end
+end
+local function allWarnings(gem, g, i)
+	local w = warnings(gem, g)
+	local l = lineageElsewhere(gem, i)
+	if l then table.insert(w, 1, l) end
+	return w
+end
+-- The gem's place in the group must hold the gem already. met and unmet: the skill's DPS with the gem's own conditions all true, and all false
+local function bothWays(calc, gem, dps)
+	local names, mods = array({}), new("ModList"):ModList()
+	for _, w in ipairs(warnings(gem, { gemList = {} })) do if w.kind == "needs" then names[#names + 1] = w.text end end
+	pcall(build.calcsTab.calcs.mergeSkillInstanceMods, build.calcsTab.mainEnv, mods, { grantedEffect = effect(gem), level = gem.level or 1, quality = gem.quality or 0, srcInstance = gem, gemData = gem.gemData })
+	local any = false
+	for _, m in ipairs(mods) do any = any or depends(m) end
+	if not any then return { met = dps, unmet = dps, conditions = names } end
+	local out = { conditions = names }
+	for _, mode in ipairs({ "met", "unmet" }) do
+		condMode = { effect = effect(gem), mode = mode }
+		local fine, o = pcall(calc, {}, false)
+		condMode = nil
+		out[mode] = fine and num(o.CombinedDPS or 0) or dps
+	end
+	return out
+end
+-- Clearing a map: damage times the area and the enemies one use reaches. Only for comparing supports of one skill
+local function reached(o)
+	return math.max(1, o.ProjectileCount or 1) * (1 + (tonumber(o.ChainMax) or 0) + (tonumber(o.PierceCount) or 0)) * math.max(1, o.StrikeTargets or 1)
+end
+local function worthOf(o, mode)
+	local r = o.AreaOfEffectRadiusMetres or 0
+	return (o.CombinedDPS or 0) * (mode == "farm" and (r > 0 and r * r or 1) * reached(o) or 1)
+end
+local MODES = { boss = true, farm = true }
+
+-- Every support that fits the group, by what it does to that skill
 function M.suggest_gems(a)
 	need()
-	local g, main = group(a.group or build.mainSocketGroup), build.mainSocketGroup
-	local active = g.displaySkillList or {}
-	if #active == 0 then fail("This group has no skill to support") end
-	local replace = a.replace and (g.gemList[a.replace] or fail("There is no gem " .. a.replace .. " in this group"))
-	if replace and not (effect(replace) or {}).support then fail("Only a support can be replaced") end
-	local list = {}
-	for i, gem in ipairs(g.gemList) do list[i] = gem end
-	build.mainSocketGroup = a.group or main
-	local ok, res = pcall(function()
-		local calc, o = build.calcsTab:GetMiscCalculator()
+	local at0, mode = a.group or build.mainSocketGroup, a.mode or "boss"
+	if not MODES[mode] then fail("mode is boss or farm") end
+	return asMain(at0, function(g, was)
+		local active = g.displaySkillList or {}
+		if #active == 0 then fail("This group has no skill to support") end
+		local replace = a.replace and (g.gemList[a.replace] or fail("There is no gem " .. a.replace .. " in this group"))
+		if replace and not (effect(replace) or {}).support then fail("Only a support can be replaced") end
+		local calc, o = fresh()
 		local note
 		if (o.CombinedDPS or 0) <= 0 then
-			build.mainSocketGroup = main
-			calc, o = build.calcsTab:GetMiscCalculator()
+			build.mainSocketGroup = was
+			calc, o = fresh()
 			note = "This skill does no damage itself: measured by the main skill's DPS"
 			if (o.CombinedDPS or 0) <= 0 then fail("PoB computes no damage for this skill or the main skill") end
 		end
-		local base, inside, cands = pick(o), {}, {}
+		local base, baseWorth, lacks = pick(o), worthOf(o, mode), lacking(calc)
+		base.Targets = reached(o)
+		local inside, cands = {}, {}
 		for _, gem in ipairs(g.gemList) do inside[gemName(gem)] = true end
 		for _, gd in pairs(build.data.gems) do
 			local ge = gd.grantedEffect
@@ -591,47 +899,127 @@ function M.suggest_gems(a)
 		end
 		table.sort(cands, function(x, y) return x.name < y.name end)
 		local at = a.replace or #g.gemList + 1
-		local function with(gd, ...)
+		local function with(gem, f)
 			local old = g.gemList[at]
-			g.gemList[at] = newGem(gd)
-			local fine, out = pcall(calc, {}, false, ...)
+			g.gemList[at] = gem
+			local fine, out = pcall(f)
 			g.gemList[at] = old
 			return fine and out or nil
 		end
-		local fast, ranked = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skipEHP = true }, {}
+		local fast, ranked, uncounted = { nodeAlloc = true, requirementsItems = true, requirementsGems = true, skipEHP = true }, {}, array({})
 		for _, gd in ipairs(cands) do
-			local out = with(gd, fast)
-			if out then ranked[#ranked + 1] = { gd = gd, dps = out.CombinedDPS or 0 } end
+			local gem = newGem(gd)
+			local out = with(gem, function() return calc({}, false, fast) end)
+			if out then
+				ranked[#ranked + 1] = { gd = gd, worth = worthOf(out, mode) }
+				-- Good for something in this build that PoB gives no number for
+				if math.abs(worthOf(out, mode) / baseWorth - 1) < 0.0005 then
+					local w = allWarnings(gem, g, at0)
+					for _, x in ipairs(w) do if x.kind == "not_counted" then uncounted[#uncounted + 1] = { name = gd.name, color = gd.grantedEffect.color, lineage = gd.grantedEffect.isLineage or nil, warnings = w, text = type(gd.grantedEffect.description) == "string" and clean(gd.grantedEffect.description) or nil }; break end end
+				end
+			end
 		end
-		table.sort(ranked, function(x, y) if x.dps ~= y.dps then return x.dps > y.dps end return x.gd.name < y.gd.name end)
+		table.sort(ranked, function(x, y) if x.worth ~= y.worth then return x.worth > y.worth end return x.gd.name < y.gd.name end)
 		local rows = array({})
 		for i = 1, math.min(16, #ranked) do
 			local gd = ranked[i].gd
-			local out = with(gd)
-			if out and (out.CombinedDPS or 0) > base.CombinedDPS * 1.0005 then
-				local p, ge = pick(out), gd.grantedEffect
-				rows[#rows + 1] = { name = gd.name, dps = p.CombinedDPS, ehp = p.TotalEHP, mana = num((out.ManaCost or 0) - (o.ManaCost or 0)), color = ge.color, lineage = ge.isLineage or nil, worse = broken(p, base), text = type(ge.description) == "string" and clean(ge.description) or nil }
-			end
+			local gem, ge = newGem(gd), gd.grantedEffect
+			with(gem, function()
+				local out = calc({}, false)
+				if worthOf(out, mode) <= baseWorth * 1.0005 then return end
+				local p, both = pick(out), bothWays(calc, gem, num(out.CombinedDPS or 0))
+				p.Targets = reached(out)
+				rows[#rows + 1] = { name = gd.name, dps = p.CombinedDPS, ehp = p.TotalEHP, mana = num((out.ManaCost or 0) - (o.ManaCost or 0)), color = ge.color, lineage = ge.isLineage or nil, worse = broken(p, base), text = type(ge.description) == "string" and clean(ge.description) or nil,
+					value = num((worthOf(out, mode) / baseWorth - 1) * 100), met = both.met, unmet = both.unmet, conditions = both.conditions, stats = p, warnings = allWarnings(gem, g, at0), weapon_sets = lacksMore(lacking(calc), lacks) }
+			end)
 		end
-		table.sort(rows, function(x, y) if x.dps ~= y.dps then return x.dps > y.dps end return x.name < y.name end)
+		table.sort(rows, function(x, y) if x.value ~= y.value then return x.value > y.value end return x.name < y.name end)
 		local current = array({})
 		for i = #g.gemList, 1, -1 do
 			local gem = g.gemList[i]
 			if (effect(gem) or {}).support and gem.enabled ~= false then
+				local both = bothWays(calc, gem, base.CombinedDPS)
 				table.remove(g.gemList, i)
 				local fine, out = pcall(calc, {}, false)
 				table.insert(g.gemList, i, gem)
-				if fine then table.insert(current, 1, { index = i, name = gemName(gem), loses = num((out.CombinedDPS or 0) - base.CombinedDPS) }) end
+				if fine then
+					local p, counted = pick(out), false
+					for _, k in ipairs({ "CombinedDPS", "TotalEHP", "AreaOfEffectRadiusMetres", "Duration", "HitRate", "Life", "Mana", "SpiritUnreserved", "CritChance" }) do counted = counted or math.abs((p[k] or 0) - (base[k] or 0)) > 0.005 end
+					local w = allWarnings(gem, g, at0)
+					if not counted then
+						local said = false
+						for _, x in ipairs(w) do said = said or x.kind == "not_counted" end
+						if not said then w[#w + 1] = { kind = "not_counted", text = "PoB changes no number for it: " .. (table.concat(gemLines(gem), "; "):gsub("^$", clean(effect(gem).description))) } end
+					end
+					table.insert(current, 1, { index = i, name = gemName(gem), loses = num((out.CombinedDPS or 0) - base.CombinedDPS), counted = counted, stats = p,
+						met = num(both.met - (out.CombinedDPS or 0)), unmet = num(both.unmet - (out.CombinedDPS or 0)), conditions = both.conditions, warnings = w })
+				end
 			end
 		end
-		return { group = a.group or main, replace = a.replace, dps = base.CombinedDPS, full = not a.replace and supports(g) >= MAX_SUPPORTS, tested = #cands, results = rows, current = current, note = note }
+		if #rows == 0 and not note then note = "None of the " .. #cands .. " supports that fit makes a number of this skill better in PoB" end
+		return { group = at0, skill = label(at0), weapon_set = build.skillsTab:GetSocketGroupWeaponSet(g), mode = mode, replace = a.replace, dps = base.CombinedDPS, stats = base, full = not a.replace and supports(g) >= MAX_SUPPORTS, tested = #cands, results = rows, not_counted = uncounted, current = current, note = note, config = M.describe.config() }
 	end)
-	build.mainSocketGroup = main
-	for i = #g.gemList, 1, -1 do g.gemList[i] = nil end
-	for i, gem in ipairs(list) do g.gemList[i] = gem end
-	recalc()
-	if not ok then error(res, 0) end
-	return res
+end
+
+-- One gem change, computed without making it: the skill before and after
+function M.try_gem(a)
+	need()
+	return asMain(a.group or build.mainSocketGroup, function(g)
+		local i = a.group or build.mainSocketGroup
+		local calc, o = fresh()
+		local before, lacks = pick(o), lacking(calc)
+		local at = a.index or #g.gemList + 1
+		local old, gem = g.gemList[at], nil
+		if a.index and not old then fail("There is no gem " .. a.index .. " in this group") end
+		if a.add then
+			if not old and supports(g) >= MAX_SUPPORTS then fail("This skill already has " .. MAX_SUPPORTS .. " supports: give the index of the one to replace") end
+			gem = newGem(findGem(a.add, true), a.level, a.quality)
+			local fits = false
+			for _, s in ipairs(g.displaySkillList or {}) do fits = fits or calcLib.canGrantedEffectSupportActiveSkill(effect(gem), s) end
+			if not fits then fail(gemName(gem) .. " cannot support this skill") end
+		elseif old and (a.level or a.quality) then
+			gem = copyTable(old, true)
+			if a.level then gem.level = math.max(1, math.min(40, a.level)) end
+			if a.quality then gem.quality = math.max(0, math.min(100, a.quality)) end
+		else fail("Give add, or index with level or quality") end
+		g.gemList[at] = gem
+		build.skillsTab:ProcessSocketGroup(g) -- what the gem asks for follows its level
+		calc, o = fresh()
+		local after = pick(o)
+		local both = bothWays(calc, gem, after.CombinedDPS or 0)
+		return { group = i, skill = label(i), index = at, name = gemName(gem), instead_of = old and gemName(old) or nil, before = before, after = after, met = both.met, unmet = both.unmet, conditions = both.conditions,
+			worse = broken(after, before), warnings = (effect(gem) or {}).support and allWarnings(gem, g, i) or array({}), weapon_sets = lacksMore(lacking(calc), lacks), config = M.describe.config() }
+	end)
+end
+-- What one more level and 20% quality do, gem by gem
+function M.gem_upgrades(a)
+	need()
+	return asMain(a.group or build.mainSocketGroup, function(g)
+		local i = a.group or build.mainSocketGroup
+		if g.source then fail("An item or passive grants this skill: its gem cannot be raised") end
+		local _, o = fresh()
+		local base, rows = pick(o), array({})
+		for k, gem in ipairs(g.gemList) do
+			local ge = effect(gem) or {}
+			local function row(what, to)
+				local copy = copyTable(gem, true)
+				copy[what] = to
+				g.gemList[k] = copy
+				build.skillsTab:ProcessSocketGroup(g)
+				local fine, _, out = pcall(fresh)
+				g.gemList[k] = gem
+				if not fine then return end
+				local p = pick(out)
+				rows[#rows + 1] = { index = k, name = gemName(gem), what = what, from = gem[what] or 0, to = to, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, stats = p, worse = broken(p, base) }
+			end
+			if gem.enabled ~= false and ge.levels then
+				if #ge.levels > 1 and (gem.level or 1) < #ge.levels then row("level", (gem.level or 1) + 1) end
+				if not ge.support and (gem.quality or 0) < 20 then row("quality", 20) end
+			end
+		end
+		table.sort(rows, function(x, y) if x.dps ~= y.dps then return x.dps > y.dps end if x.ehp ~= y.ehp then return x.ehp > y.ehp end return x.index < y.index end)
+		return { group = i, skill = label(i), stats = base, results = rows, note = "A skill gem above level 20 needs corruption, or gear and passives that add levels" }
+	end)
 end
 
 -- ---------- items
@@ -649,11 +1037,58 @@ local function itemLines(item)
 	end
 	return out
 end
+local describeItem
+function describeItem(s)
+	local item = build.itemsTab.items[s.selItemId or 0]
+	local out = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, name = item and clean(item.title or item.name) or nil, base = item and item.baseName or nil, type = item and item.type or nil, rarity = item and item.rarity or nil, lines = item and itemLines(item) or nil }
+	if not item then return out end
+	-- An imported item has its runes only as enchant lines, without their names
+	out.sockets, out.runes, out.jewels, out.enchants = (item.itemSocketCount or 0) > 0 and item.itemSocketCount or nil, array({}), array({}), array({})
+	for i = 1, item.itemSocketCount or 0 do local r = item.runes and item.runes[i]; if r and r ~= "None" then table.insert(out.runes, r) end end
+	for _, l in ipairs(item.enchantModLines or {}) do table.insert(out.enchants, clean(l.line)) end
+	if not s.nodeId then
+		for i = 1, 6 do
+			local socket = build.itemsTab.slots[s.slotName .. " Jewel Socket " .. i]
+			if socket and build.itemsTab.items[socket.selItemId or 0] then table.insert(out.jewels, describeItem(socket)) end
+		end
+	end
+	return out
+end
 local function describeItems()
 	local out = array({})
-	for _, s in ipairs(slots()) do
-		local item = s.selItemId and build.itemsTab.items[s.selItemId]
-		out[#out + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, name = item and clean(item.title or item.name) or nil, base = item and item.baseName or nil, type = item and item.type or nil, rarity = item and item.rarity or nil, lines = item and itemLines(item) or nil }
+	for _, s in ipairs(slots()) do out[#out + 1] = describeItem(s) end
+	return out
+end
+-- The weapons of every set, also of those not held
+local function describeWeapons()
+	local out = array({})
+	for _, s in ipairs(build.itemsTab.orderedSlots) do
+		if s.weaponSet and s.weaponSet <= setCount() and s.slotName:find("^Weapon") and not s.slotName:find("Jewel") and build.itemsTab.items[s.selItemId or 0] then
+			local item = describeItem(s)
+			item.weapon_set = s.weaponSet
+			out[#out + 1] = item
+		end
+	end
+	return out
+end
+-- "Grants Wildwood Empowerment Bonuses based on your Charms": which item says so, nil when none does
+local function charmSource()
+	local db = build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB
+	local flag = db and db:Tabulate("FLAG", nil, "WildwoodEmpowermentsFromCharms")[1]
+	if not flag then return end
+	local id = tostring(flag.mod.source):match("^Item:(%-?%d+)")
+	local item = id and build.itemsTab.items[tonumber(id)]
+	return item and clean(item.title or item.name) or clean(tostring(flag.mod.source))
+end
+local function describeCharms()
+	return { limit = build.calcsTab.mainOutput.CharmLimit or 0, from = charmSource() }
+end
+-- What a charm gives through that item; PoB cannot count every line
+local function charmGrants(key)
+	local out = array({})
+	for _, line in ipairs(build.data.charmEmpowerments[key:lower()] or {}) do
+		local mods, extra = modLib.parseMod(line)
+		out[#out + 1] = { text = line, counted = mods ~= nil and #mods > 0 and not extra }
 	end
 	return out
 end
@@ -727,7 +1162,6 @@ end
 function M.item_set(a)
 	return change(function()
 		local tab = build.itemsTab
-		local function label(i) local g = build.skillsTab.socketGroupList[i] return g and clean(g.displayLabel or g.label) end
 		local function open(id)
 			mainOf[tab.activeItemSetId] = label(build.mainSocketGroup)
 			tab:SetActiveItemSet(id)
@@ -760,7 +1194,7 @@ end
 -- The weapon set held (I, II, or III with a passive that grants it), as with the swap key in game
 function M.weapon_set(a)
 	return change(function()
-		local count = build.itemsTab:GetWeaponSetCount(build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB)
+		local count = setCount()
 		if a.set < 1 or a.set > count then fail("This character has " .. count .. " weapon sets") end
 		build.itemsTab.activeItemSet.weaponSet = a.set
 	end)
@@ -784,13 +1218,15 @@ end
 function M.item_tip(a)
 	need()
 	local item, slot
-	if a.unique then item = readItem(a)
+	if a.unique or a.text then item = readItem(a)
 	else
-		for _, s in ipairs(slots()) do if s.slotName == a.slot then slot = s end end
+		slot = build.itemsTab.slots[a.slot]
 		item = slot and build.itemsTab.items[slot.selItemId or 0] or fail("There is no item in " .. tostring(a.slot))
 	end
 	local res = { lines = tooltipLines(item, slot), rarity = item.rarity }
-	if slot then
+	local held = slot and (slot.slotName:find("^Weapon %d Swap") and 2 or slot.slotName:find("^Weapon %d Set 3") and 3 or slot.slotName:find("^Weapon") and 1)
+	if held and held ~= build.calcsTab.mainEnv.weaponSet then res.other_set = held
+	elseif slot then
 		local calc = build.calcsTab:GetMiscCalculator()
 		res.now, res.without = pick(build.calcsTab.mainOutput), pick(calc({ repSlotName = slot.slotName }))
 	end
@@ -803,12 +1239,32 @@ function M.uniques(a)
 	for _, s in ipairs(slots()) do if s.slotName == a.slot then slot = s end end
 	if not slot then fail("There is no slot " .. tostring(a.slot)) end
 	local calc, base, rows, q = build.calcsTab:GetMiscCalculator(), pick(build.calcsTab.mainOutput), array({}), (a.query or ""):lower()
-	for key, u in pairs(uniqueList()) do
-		if not u.unreleased and build.itemsTab:IsItemValidForSlot(u, slot.slotName) and (key:lower():find(q, 1, true) or clean(table.concat(itemLines(u), "\n")):lower():find(q, 1, true)) then
-			local fine, out = pcall(calc, { repSlotName = slot.slotName, repItem = u })
-			if fine then
-				local p = pick(out)
-				rows[#rows + 1] = { unique = key, name = clean(u.title or u.name), base = u.baseName, type = u.type, level = u.requirements and u.requirements.level or 0, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base) }
+	local charm = slot.slotName:find("^Charm") ~= nil
+	local worn, giver = {}, charm and charmSource()
+	if charm then
+		for _, s in ipairs(slots()) do
+			local item = s.slotName:find("^Charm") and s ~= slot and build.itemsTab.items[s.selItemId or 0]
+			if item then worn[((item.rarity == "UNIQUE" or item.rarity == "RELIC") and item.title or item.baseName):lower()] = true end
+		end
+	end
+	local function row(key, u, text)
+		if not build.itemsTab:IsItemValidForSlot(u, slot.slotName) then return end
+		local id = key and u.title or u.baseName
+		local grants = giver and charmGrants(id) or nil
+		local words = { key or u.baseName, clean(table.concat(itemLines(u), "\n")) }
+		for _, g in ipairs(grants or {}) do words[#words + 1] = g.text end
+		if not table.concat(words, "\n"):lower():find(q, 1, true) then return end
+		local fine, out = pcall(calc, { repSlotName = slot.slotName, repItem = u })
+		if not fine then return end
+		local p = pick(out)
+		rows[#rows + 1] = { unique = key, text = text, name = clean(u.title or u.name), base = u.baseName, type = u.type, level = u.requirements and u.requirements.level or 0, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base), grants = grants, already = grants and worn[id:lower()] or nil }
+	end
+	for key, u in pairs(uniqueList()) do if not u.unreleased then row(key, u) end end
+	-- A plain charm is worth as much here as a unique one
+	if charm then
+		for _, list in pairs(build.data.itemBaseLists) do
+			for _, b in ipairs(list) do
+				if b.base.type == "Charm" then local text = "Rarity: NORMAL\n" .. b.name; row(nil, readItem({ text = text }), text) end
 			end
 		end
 	end
@@ -817,7 +1273,7 @@ function M.uniques(a)
 	table.sort(rows, function(x, y)
 		if x[by] ~= y[by] then return x[by] > y[by] end
 		if x[second] ~= y[second] then return x[second] > y[second] end
-		return x.unique < y.unique
+		return x.name < y.name
 	end)
 	local total = #rows
 	for i = total, 61, -1 do rows[i] = nil end
@@ -1132,7 +1588,182 @@ end
 function M.level(a)
 	return change(function() build.characterLevel = math.max(1, math.min(100, math.floor(tonumber(a.level) or 1))); build.characterLevelAutoMode = false end)
 end
-M.describe = { groups = describeGroups, items = describeItems, sets = describeSets }
+
+-- ---------- config: what the numbers assume about the character and the enemy
+local OPTIONS
+local function options()
+	if not OPTIONS then
+		OPTIONS = {}
+		for _, v in ipairs(LoadModule("Modules/ConfigOptions")) do
+			if v.var and v.label and v.type ~= "text" then OPTIONS[#OPTIONS + 1] = v; OPTIONS[v.var] = v end
+		end
+	end
+	return OPTIONS
+end
+local function option(v, long)
+	local tab = build.configTab
+	local value = tab.input[v.var]
+	if value == nil and v.type ~= "check" then value = tab.placeholder[v.var] end
+	if value == nil and v.type == "check" then value = false end
+	local out = { id = v.var, label = clean(v.label):gsub(":$", ""), value = value }
+	if long then
+		out.type = v.type == "check" and "yes/no" or v.type == "list" and "choice" or "number"
+		if v.list then out.choices = array({}); for _, x in ipairs(v.list) do table.insert(out.choices, { value = x.val, label = clean(x.label) }) end end
+	end
+	return out
+end
+local function matters(v)
+	local control = build.configTab.varControls[v.var]
+	local ok, shown = pcall(function() return control and control:IsShown() end)
+	return ok and shown
+end
+-- The options that are set and count for this build
+local function describeConfig()
+	local out, tab = array({}), build.configTab
+	for _, v in ipairs(options()) do
+		local value = tab.input[v.var]
+		if v.var == "enemyIsBoss" or value and value ~= v.defaultState and value ~= (v.list and v.defaultIndex and v.list[v.defaultIndex] and v.list[v.defaultIndex].val) and value ~= "AVERAGE" and matters(v) then out[#out + 1] = option(v) end
+	end
+	return out
+end
+function M.config(a)
+	need()
+	if a.set then
+		return change(function()
+			local tab = build.configTab
+			for id, value in pairs(a.set) do
+				local v = options()[id] or fail("There is no config option " .. tostring(id) .. ". Look for it with query.")
+				if v.type == "check" then
+					if type(value) ~= "boolean" then fail(id .. " is true or false") end
+				elseif v.type == "list" then
+					local known, names = false, {}
+					for _, x in ipairs(v.list) do known = known or x.val == value; names[#names + 1] = tostring(x.val) end
+					if not known then fail(id .. " is one of " .. table.concat(names, ", ")) end
+				elseif type(value) ~= "number" or value ~= value or math.abs(value) > 1e9 then fail(id .. " is a number") end
+				tab.input[id] = value
+			end
+			tab:UpdateControls()
+			tab:BuildModList()
+		end)
+	end
+	local out, q = array({}), a.query and a.query:lower()
+	for _, v in ipairs(options()) do
+		local used = matters(v)
+		if q and (clean(v.label) .. " " .. v.var):lower():find(q, 1, true) or not q and used then
+			local o = option(v, true)
+			o.used = used and true or false
+			out[#out + 1] = o
+		end
+	end
+	for i, o in ipairs(out) do o.at = i end
+	table.sort(out, function(x, y) if x.used ~= y.used then return x.used end return x.at < y.at end)
+	for i, o in ipairs(out) do o.at = nil; if i > 80 then out[i] = nil end end
+	return { config = describeConfig(), options = out, note = "used: PoB finds something in this build that asks for the option; the others change nothing now" }
+end
+
+-- ---------- every skill and every weapon set at once
+function M.summary()
+	need()
+	local tab, main, held = build.itemsTab.activeItemSet, build.mainSocketGroup, build.itemsTab.activeItemSet.weaponSet
+	local ok, res = pcall(function()
+		local skills, sets, bySet = array({}), array({}), {}
+		local count = setCount()
+		for i, g in ipairs(build.skillsTab.socketGroupList) do
+			if g.enabled ~= false and #(g.displaySkillList or {}) > 0 then
+				for set = 1, count do
+					if g["set" .. set] ~= false then
+						build.mainSocketGroup, tab.weaponSet = i, set
+						local _, o = build.calcsTab.calcs.getMiscCalculator(build)
+						local row = { group = i, skill = label(i), weapon_set = set, stats = pick(o) }
+						if (row.stats.CombinedDPS or 0) > 0 and (not bySet[set] or row.stats.CombinedDPS > bySet[set].stats.CombinedDPS) then bySet[set] = row end
+						bySet[-set] = bySet[-set] or row
+						if (row.stats.CombinedDPS or 0) > 0 or g.source ~= "Default Attack" and g.source ~= "Thorns" then skills[#skills + 1] = row end
+					end
+				end
+			end
+		end
+		for set = 1, count do
+			local row, weapons = bySet[set] or bySet[-set], array({})
+			for _, w in ipairs(describeWeapons()) do if w.weapon_set == set then table.insert(weapons, w.name) end end
+			if row then sets[#sets + 1] = { set = set, weapons = weapons, with_skill = row.skill, stats = row.stats } end
+		end
+		return { skills = skills, weapon_sets = sets, main_skill = main, points = points(), config = describeConfig(), note = "The numbers of a weapon set are those while with_skill is used: some skills change defences too" }
+	end)
+	build.mainSocketGroup, tab.weaponSet = main, held
+	if not ok then error(res, 0) end
+	return res
+end
+
+-- ---------- this build against another code
+local function picture()
+	local t = { passives = {}, gems = {}, items = {}, names = {}, stats = pick(build.calcsTab.mainOutput), tree = build.spec.treeVersion, skill = label(build.mainSocketGroup),
+		character = { class = build.spec.curClassName, ascendancy = build.spec.curAscendClassName, level = build.characterLevel }, points = points(), config = {} }
+	for id, n in pairs(build.spec.allocNodes) do
+		if n.type ~= "ClassStart" and n.type ~= "AscendClassStart" then t.passives[id] = { set = n.allocMode or 0, name = n.dn, type = n.type, ascendancy = n.ascendancyName, attribute = n.isAttribute and n.dn or nil } end
+	end
+	for _, g in ipairs(build.skillsTab.socketGroupList) do
+		if g.source ~= "Default Attack" and g.source ~= "Thorns" then
+			local name, list = nil, {}
+			for _, gem in ipairs(g.gemList) do if (effect(gem) or {}).support then list[#list + 1] = gemName(gem) elseif not name then name = gemName(gem) end end
+			if name then
+				local key, i = name, 1
+				while t.gems[key] do i = i + 1; key = name .. " #" .. i end
+				t.gems[key] = list
+			end
+		end
+	end
+	for _, s in ipairs(build.itemsTab.orderedSlots) do
+		local item = build.itemsTab.items[s.selItemId or 0]
+		if item and (not s.nodeId or build.spec.allocNodes[s.nodeId]) then t.items[s.slotName] = { name = clean(item.title or item.name), text = table.concat(itemLines(item), "\n") .. (item.baseName or "") } end
+	end
+	for _, o in ipairs(describeConfig()) do t.config[o.id] = o end
+	return t
+end
+local function keys(...)
+	local seen, out = {}, {}
+	for _, t in ipairs({ ... }) do for k in pairs(t) do if not seen[k] then seen[k] = true; out[#out + 1] = k end end end
+	table.sort(out)
+	return out
+end
+function M.compare(a)
+	need()
+	local xml = readCode(a)
+	local now, mine = snapshot(), picture()
+	local ok, other = pcall(function() open({ xml = xml, name = "other" }); return picture() end)
+	open(now)
+	if not ok then error(other, 0) end
+	local r = { name = a.name, now = mine.character, other = other.character, refund = array({}), take = array({}), attributes = array({}), gems = array({}), items = array({}), stats = array({}), config = array({}), points = { now = mine.points, other = other.points } }
+	if mine.tree ~= other.tree then r.note = "The two are on different passive trees (" .. mine.tree .. " and " .. other.tree .. "): convert the older one first for an exact list of passives" end
+	for _, id in ipairs(keys(mine.passives, other.passives)) do
+		local m, o = mine.passives[id], other.passives[id]
+		local function row(n) return { id = id, name = n.name, type = n.type, weapon_set = n.set, ascendancy = n.ascendancy } end
+		if m and (not o or o.set ~= m.set) then table.insert(r.refund, row(m)) end
+		if o and (not m or o.set ~= m.set) then table.insert(r.take, row(o)) end
+		if m and o and m.attribute ~= o.attribute then table.insert(r.attributes, { id = id, now = m.attribute, other = o.attribute }) end
+	end
+	for _, name in ipairs(keys(mine.gems, other.gems)) do
+		local m, o = mine.gems[name], other.gems[name]
+		local function without(x, y) local had, out = {}, array({}); for _, g in ipairs(y or {}) do had[g] = true end; for _, g in ipairs(x or {}) do if not had[g] then table.insert(out, g) end end return out end
+		local add, remove = without(o, m), without(m, o)
+		if not m or not o or #add + #remove > 0 then table.insert(r.gems, { skill = name, only = not m and "other" or not o and "now" or nil, add = add, remove = remove }) end
+	end
+	for _, slot in ipairs(keys(mine.items, other.items)) do
+		local m, o = mine.items[slot], other.items[slot]
+		if not m or not o or m.text ~= o.text or m.name ~= o.name then table.insert(r.items, { slot = slot, now = m and m.name, other = o and o.name }) end
+	end
+	for _, k in ipairs(keys(mine.stats, other.stats)) do
+		local m, o = mine.stats[k] or 0, other.stats[k] or 0
+		if math.abs(m - o) > 0.005 then table.insert(r.stats, { stat = k, now = m, other = o }) end
+	end
+	for _, k in ipairs(keys(mine.config, other.config)) do
+		local m, o = mine.config[k], other.config[k]
+		if (m and m.value) ~= (o and o.value) then table.insert(r.config, { id = k, label = (m or o).label, now = m and m.value, other = o and o.value }) end
+	end
+	r.main_skill = { now = mine.skill, other = other.skill }
+	r.same = #r.refund + #r.take + #r.attributes + #r.gems + #r.items + #r.stats + #r.config == 0
+	return r
+end
+M.describe = { groups = describeGroups, items = describeItems, weapons = describeWeapons, sets = describeSets, charms = describeCharms, config = describeConfig }
 
 function M.version() return { pob = launch.versionNumber } end
 

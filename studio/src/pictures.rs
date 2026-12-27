@@ -7,6 +7,8 @@ use tokio::sync::Semaphore;
 
 const PAGES: &str = "https://poe2db.tw/us/";
 const PICTURES: &str = "https://cdn.poe2db.tw/image/Art/2DItems/";
+const ICONS: &str = "https://cdn.poe2db.tw/image/art/2dart/skillicons/";
+const GEAR: [&str; 9] = ["Weapons/", "Armours/", "Offhand/", "Quivers/", "Rings/", "Amulets/", "Belts/", "Flasks/", "Charms/"];
 /// A name without a picture is asked about again after this long.
 const RETRY: Duration = Duration::from_secs(7 * 86400);
 
@@ -35,7 +37,7 @@ impl Pictures {
     /// The picture as WebP; None when poe2db has none or cannot be reached.
     pub async fn get(&self, name: &str) -> Option<Vec<u8>> {
         let slug = slug(name)?;
-        let (file, missing) = (self.dir.join(format!("{slug}.webp")), self.dir.join(format!("{slug}.none")));
+        let (file, missing) = (self.dir.join(format!("{slug}.webp")), self.dir.join(format!("{slug}.missing")));
         if let Some(kept) = kept(&file, &missing) {
             return kept;
         }
@@ -96,11 +98,21 @@ fn fetch(http: &ureq::Agent, slug: &str) -> Result<Option<Vec<u8>>, String> {
     if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") { Ok(Some(bytes)) } else { Err("not a WebP picture".into()) }
 }
 
-/// The page's own picture, and only from poe2db's item folder.
+/// The page's own picture, and only from poe2db's item folder. A base type's page may name another one: then
+/// it is the single picture of gear on the page, if there is just one.
 fn picture_url(html: &str) -> Option<&str> {
-    let tag = &html[html.find("property=\"og:image\"")?..];
-    let url = tag.split_once("content=\"")?.1.split_once('"')?.0;
-    (url.starts_with(PICTURES) && url.ends_with(".webp") && !url.contains("..")).then_some(url)
+    let own = html.split_once("property=\"og:image\"").and_then(|(_, tag)| tag.split_once("content=\"")?.1.split_once('"')).map(|(url, _)| url);
+    // A skill given by gear or an ascendancy has no gem, only an icon
+    let icon = || html.split_once("class=\"gemSkill\" src=\"").and_then(|(_, rest)| rest.split_once('"')).map(|(url, _)| url);
+    own.filter(|url| is_picture(url)).or_else(|| icon().filter(|url| url.starts_with(ICONS) && url.ends_with(".webp") && !url.contains(".."))).or_else(|| {
+        let mut gear = html.split('"').filter(|url| is_picture(url) && GEAR.iter().any(|folder| url[PICTURES.len()..].starts_with(folder)));
+        let first = gear.next()?;
+        gear.all(|url| url == first).then_some(first)
+    })
+}
+
+fn is_picture(url: &str) -> bool {
+    url.starts_with(PICTURES) && url.ends_with(".webp") && !url.contains("..")
 }
 
 #[cfg(test)]
@@ -116,5 +128,14 @@ mod tests {
         assert!(picture_url(&page("https://evil.example/Art/2DItems/A.webp")).is_none());
         assert!(picture_url(&page("https://cdn.poe2db.tw/image/Art/logo.webp")).is_none());
         assert!(picture_url("<html>").is_none());
+        // A base type's page may show another og:image, and the pictures of what can be put on it
+        let base = "https://cdn.poe2db.tw/image/Art/2DItems/Weapons/TwoHandWeapons/TwoHandSwords/Basetypes/2HGreatSword12.webp";
+        let greatsword = format!("<meta property=\"og:image\" content=\"Art/2DArt/x.png\" /><img src=\"https://cdn.poe2db.tw/image/Art/2DItems/Currency/Envy.webp\"><img src=\"{base}\">");
+        assert_eq!(picture_url(&greatsword), Some(base));
+        assert!(picture_url(&format!("{greatsword}<img src=\"{}\">", base.replace("12", "13"))).is_none(), "two pictures: it cannot tell which");
+        // A skill that comes from gear or an ascendancy is no gem: its page has only the skill's icon
+        let icon = "https://cdn.poe2db.tw/image/art/2dart/skillicons/4k/orossacrifice.webp";
+        assert_eq!(picture_url(&format!("<img loading=\"lazy\" class=\"gemSkill\" src=\"{icon}\"/>")), Some(icon));
+        assert!(picture_url("<img class=\"gemSkill\" src=\"https://evil.example/a.webp\"/>").is_none());
     }
 }

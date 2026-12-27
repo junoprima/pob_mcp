@@ -67,7 +67,12 @@ Press **เปิดบิลด์** (Open build) and paste a code from PoB (Im
 - `/` searches, `F` shows the whole build, `Ctrl+Z` undoes.
 - On a touch screen, tap a node to read it first, then press **อัป** (take) or **ถอด** (refund) in its box.
 - Keyboard only: search and press `Enter` to go from node to node, then `Tab` to reach the button. Or focus the tree, move with the arrow keys and press `Enter`.
-- The planner: in the **ผัง** (Tree) tab choose a goal and a number of points, then press **หาแผน** (Find a plan). The green route is the suggestion. Check the numbers, then press **ใช้แผนนี้** (Use this plan).
+- The planner: in the **ผัง** (Tree) tab choose a goal and a number of points, then press **หาแผน** (Find a plan). The light blue route is the suggestion. Check the numbers, then press **ใช้แผนนี้** (Use this plan).
+- Weapon set passives have the game's colours: set 1 red, set 2 green, set 3 blue-violet. Press a set's name (**เซ็ต 1/2/3**) under the search box to highlight it. Passives you take after that go to that set.
+- Attribute passives show S, D or I for what was chosen. `?` means the build code does not say, and PoB counts nothing for it: right-click the node to choose.
+- The line **คิดที่ …** (Computed with …) says what the numbers assume, such as the boss type and Rage. Press it to change them.
+
+In the **เจม** (Gems) tab, **หาซัพพอร์ต** (Find supports) ranks supports for a boss (**บอส**) or for farming (**ฟาร์ม**), with the gain when their conditions are met and when they are not, and with warnings. Press a name to compare old and new. **คุ้มไหม** (Worth it?) shows what each support gives, and which level or quality is worth raising.
 
 ### 3. Items
 
@@ -144,7 +149,7 @@ The agent's instructions tell it to answer in Thai. To change that, edit the fir
 
 ## Data and privacy
 
-The studio answers only to your own computer (`127.0.0.1`) and never writes to your PoB. Item pictures are loaded from poe2db.tw once and kept in `.data/`; only the name of the unique or base is sent. If you connect an AI, the build data it reads goes to that AI's provider.
+The studio answers only to your own computer (`127.0.0.1`) and never writes to your PoB. Item pictures are loaded from poe2db.tw once and kept in `.data/`; only the name of the unique, base or gem is sent. If you connect an AI, the build data it reads goes to that AI's provider.
 
 ## For developers
 
@@ -158,7 +163,7 @@ The studio answers only to your own computer (`127.0.0.1`) and never writes to y
 | `scripts/sync-pob.ps1` | copies PoB to `pob2/` |
 | `AGENTS.md` | the agent's instructions |
 
-Make the zip: `npm run release`, which writes to `dist/`. Test: `npm test` and `cargo test --manifest-path studio/Cargo.toml`.
+Make the zip: `npm run release`, which writes to `dist/`. Test: `npm test`, `npm run test:studio` (needs `pob2/`) and `cargo test --manifest-path studio/Cargo.toml`.
 
 ## Credits
 

@@ -1,9 +1,12 @@
 "use strict";
 const $ = (id) => document.getElementById(id), C = $("c"), g = C.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion:reduce)").matches;
-const GOLD = "#e0b566", ADD = "#5ee6b1", REM = "#ff7f6b", SETS = { 1: "#7db7ff", 2: "#d08cff", 3: "#ff9ecb" };
+const GOLD = "#e0b566", ADD = "#3fe0ff", REM = "#ffa13d", SETS = { 1: "#ff5548", 2: "#45d95c", 3: "#8f8bff" }; // the game's own: red, green, blue-violet
 let nodes = new Map(), links = [], near = new Map(), treeId = null, quiet = null, art = null;
 let S = null, plan = null, have = new Set(), add = new Set(), rem = new Set(), found = [], foundSet = new Set(), foundAt = -1;
+const CORE = { 1: "#ffa79f", 2: "#a5f5b1", 3: "#c9c6ff" }; // the bright middle of a line
+let look = "all"; // whose passives stand out: all, 0 (main tree), 1, 2 or 3; new points go to a set looked at
+const target = () => +look > 0 ? { weapon_set: +look } : {};
 let hover = null, path = new Set(), pathCut = false, spot = null, mine = 0, busy = false, first = true;
 const born = new Map(), gone = new Map(); // node id -> time its animation starts
 
@@ -16,6 +19,7 @@ const THAI = [
   [/not a Path of Building code/, "โค้ดนี้ไม่ใช่บิลด์ PoE2 จาก Path of Building (ลิงก์เว็บใช้ไม่ได้ ต้องเป็นตัวโค้ด)"],
   [/could not load this build/, "PoB เปิดบิลด์นี้ไม่ได้"],
   [/Give points to spend/, "เลือกแต้มใหม่หรือแต้มที่จะย้ายก่อน"],
+  [/main skill uses weapon set (\d)/, "สกิลหลักไม่ได้ใช้อาวุธเซ็ตที่เลือก แต้มเซ็ตนี้จึงไม่มีผลกับตัวเลข เลือกสกิลหลักของเซ็ตนั้นก่อน หรือกด \"ทั้งหมด\""],
   [/no path, or it needs/, "PoB อัปโหนดนี้ไม่ได้ ไม่มีทางไปถึง หรือต้องใช้แต้ม weapon set"],
   [/There is no skill gem named/, "ไม่มีสกิลชื่อนี้ เลือกจากรายการได้"],
   [/No slot of this build/, "ไม่มีช่องที่ใส่ไอเทมนี้ได้"],
@@ -166,8 +170,14 @@ function paint(now) {
   g.strokeStyle = "#39424a"; g.lineWidth = Math.max(9, .9 / k); g.stroke(quiet);
   const alive = (id) => have.has(id) && (born.get(id) ?? 0) <= now, will = (id) => have.has(id) || add.has(id);
   const lit = links.filter((l) => alive(l.a) && alive(l.b) && shown(l.A));
-  g.globalCompositeOperation = "lighter"; stroke(lit, "rgba(224,160,70,.17)", 52); stroke(lit, "rgba(224,170,80,.25)", 28); g.globalCompositeOperation = "source-over"; stroke(lit, GOLD, 13); stroke(lit, "#fff1c9", 4);
-  if (add.size) { const l = links.filter((l) => will(l.a) && will(l.b) && (add.has(l.a) || add.has(l.b))); stroke(l, "rgba(94,230,177,.22)", 46); stroke(l, ADD, 15, [70, 45], calm ? 0 : -now / 9); again ||= !calm; }
+  const setOf = (id) => S.weapon_sets[id] || 0, faded = (set) => look !== "all" && set !== +look;
+  for (const set of [0, 1, 2, 3]) {
+    const l = lit.filter((l) => (setOf(l.a) || setOf(l.b)) === set); if (!l.length) continue;
+    const c = set ? SETS[set] : GOLD, away = faded(set), strong = !away && look !== "all";
+    if (!away) { g.globalCompositeOperation = "lighter"; g.globalAlpha = strong ? .3 : .19; stroke(l, c, strong ? 70 : 52); g.globalAlpha = strong ? .4 : .27; stroke(l, c, 28); g.globalCompositeOperation = "source-over"; }
+    g.globalAlpha = away ? .3 : 1; stroke(l, c, strong ? 17 : 13); if (!away) stroke(l, set ? CORE[set] : "#fff1c9", 4); g.globalAlpha = 1;
+  }
+  if (add.size) { const l = links.filter((l) => will(l.a) && will(l.b) && (add.has(l.a) || add.has(l.b))); stroke(l, "rgba(63,224,255,.22)", 46); stroke(l, ADD, 15, [70, 45], calm ? 0 : -now / 9); again ||= !calm; }
   if (path.size) stroke(links.filter((l) => (path.has(l.a) || path.has(l.b)) && (path.has(l.a) || have.has(l.a)) && (path.has(l.b) || have.has(l.b))), pathCut ? REM : "#fff4d6", 15);
 
   // Passives
@@ -177,9 +187,10 @@ function paint(now) {
     const t = born.get(n.id), on = have.has(n.id) && !(t > now), next = add.has(n.id), off = rem.has(n.id);
     let grow = 1; if (t && now - t < 420 && now >= t) { const p = (now - t) / 420; grow = 1 + .55 * Math.sin(p * Math.PI) * (1 - p); again = true; } else if (t > now) again = true; else if (t) born.delete(n.id);
     if (isStart(n)) { if (n.asc) { g.beginPath(); g.arc(n.x, n.y, 34, 0, 7); g.fillStyle = GOLD; g.fill(); } continue; }
-    g.globalAlpha = dim && !foundSet.has(n.id) && !on ? .3 : 1;
-    const small = f * 2 * px < 11, mark = next ? ADD : off ? REM : SETS[S.weapon_sets[n.id]];
-    if (on && !small) { const r = f * 1.75, h = g.createRadialGradient(n.x, n.y, f * .5, n.x, n.y, r); h.addColorStop(0, "rgba(240,180,80,.38)"); h.addColorStop(1, "rgba(240,180,80,0)"); g.fillStyle = h; g.fillRect(n.x - r, n.y - r, r * 2, r * 2); }
+    const own = setOf(n.id), away = on && !n.asc && faded(own);
+    g.globalAlpha = dim && !foundSet.has(n.id) && !on ? .3 : away ? .35 : 1;
+    const small = f * 2 * px < 11, mark = next ? ADD : off ? REM : SETS[own];
+    if (on && !small && !away) { const r = f * (own ? 2.3 : 1.75), h = g.createRadialGradient(n.x, n.y, f * .5, n.x, n.y, r), c = own ? SETS[own] : "#f0b450"; h.addColorStop(0, c + (own ? "90" : "60")); h.addColorStop(1, c + "00"); g.fillStyle = h; g.fillRect(n.x - r, n.y - r, r * 2, r * 2); }
     if (small) { g.beginPath(); g.arc(n.x, n.y, Math.max(f * .62, 1.1 / k), 0, 7); g.fillStyle = mark || (on ? "#f3cf86" : n.type === "Normal" ? "#56616a" : "#8996a0"); g.fill(); }
     else {
       const half = ICON(n) * grow, pic = half && ((on || next || hover === n ? null : art.off.get(n.icon)) || art.at.get(n.icon));
@@ -187,6 +198,9 @@ function paint(now) {
       const fr = n.frame && art.at.get(n.frame[on ? 2 : next || path.has(n.id) ? 1 : 0]);
       if (!sprite(g, fr, n.x, n.y, f * grow, px)) { g.beginPath(); g.arc(n.x, n.y, f * .72 * grow, 0, 7); g.strokeStyle = on ? GOLD : "#6b757d"; g.lineWidth = 9; g.stroke(); }
       if (mark) { const beat = calm || !(next || off) ? 0 : Math.sin(now / 230) * 7; g.beginPath(); g.arc(n.x, n.y, f + 12 + beat, 0, 7); g.strokeStyle = mark; g.lineWidth = 11; g.stroke(); if (next || off) again ||= !calm; }
+    }
+    if (on && !small && f * 2 * px > 20 && S.attributes[n.id]) { // which attribute this passive gives
+      const say = { Strength: "S", Dexterity: "D", Intelligence: "I", Attribute: "?" }[S.attributes[n.id]]; if (say) { g.font = `700 ${f * .95}px "Palatino Linotype",Georgia,serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 12; g.strokeStyle = "#06080a"; g.strokeText(say, n.x, n.y + 2); g.fillStyle = say === "?" ? "#ffd95a" : "#fff"; g.fillText(say, n.x, n.y + 2); }
     }
     g.globalAlpha = 1;
     if (t && now >= t && now - t < 700 && !calm) { const p = (now - t) / 700; g.beginPath(); g.arc(n.x, n.y, f * (1 + p * 2.6), 0, 7); g.strokeStyle = `rgba(255,214,130,${(1 - p) * .8})`; g.lineWidth = 16 * (1 - p); g.stroke(); born.set(n.id, t); again = true; }
@@ -199,14 +213,14 @@ function paint(now) {
 let mini = null; const M = $("mini"), mg = M.getContext("2d"), MS = 340 / 40000;
 function paintMini(tl, br) {
   if (!M.clientWidth) return;
-  if (!mini) { mini = new OffscreenCanvas(340, 340); const c = mini.getContext("2d"); c.translate(170, 170); for (const n of nodes.values()) if (!n.asc) { const on = have.has(n.id), r = on ? 2.3 : n.type === "Normal" ? .65 : 1.1; c.fillStyle = on ? GOLD : add.has(n.id) ? ADD : "#4d5860"; c.fillRect(n.x * MS - r, n.y * MS - r, r * 2, r * 2); } }
+  if (!mini) { mini = new OffscreenCanvas(340, 340); const c = mini.getContext("2d"); c.translate(170, 170); for (const n of nodes.values()) if (!n.asc) { const on = have.has(n.id), r = on ? 2.3 : n.type === "Normal" ? .65 : 1.1; c.fillStyle = on ? SETS[S.weapon_sets[n.id]] || GOLD : add.has(n.id) ? ADD : "#4d5860"; c.fillRect(n.x * MS - r, n.y * MS - r, r * 2, r * 2); } }
   mg.clearRect(0, 0, 340, 340); mg.drawImage(mini, 0, 0); mg.strokeStyle = "#fff1c9"; mg.lineWidth = 2; mg.strokeRect(170 + tl.x * MS, 170 + tl.y * MS, (br.x - tl.x) * MS, (br.y - tl.y) * MS);
 }
 M.onpointerdown = M.onpointermove = (e) => { if (!e.buttons) return; if (hover) tip(null); const r = M.getBoundingClientRect(); move = null; view.x = ((e.clientX - r.left) / r.width * 340 - 170) / MS; view.y = ((e.clientY - r.top) / r.height * 340 - 170) / MS; draw(); };
 
 // ---------- numbers
 const RES = [["Fire", "FireResist"], ["Cold", "ColdResist"], ["Lightning", "LightningResist"], ["Chaos", "ChaosResist"]];
-const MORE = { Life: "Life", EnergyShield: "Energy Shield", Mana: "Mana", SpiritUnreserved: "Spirit ว่าง", Evasion: "Evasion", Armour: "Armour", CritChance: "Crit %", Speed: "ครั้ง/วินาที", Str: "Str", Dex: "Dex", Int: "Int", BlockChance: "Block %" };
+const MORE = { AverageHit: "ดาเมจต่อฮิต", AverageBurstDamage: "Burst", AreaOfEffectRadiusMetres: "รัศมี AoE (ม.)", Duration: "อยู่นาน (วิ)", HitRate: "ฮิต/วินาที", ManaCost: "มานาที่ใช้", Life: "Life", EnergyShield: "Energy Shield", Mana: "Mana", SpiritUnreserved: "Spirit ว่าง", Evasion: "Evasion", Armour: "Armour", CritChance: "Crit %", Speed: "ครั้ง/วินาที", Str: "Str", Dex: "Dex", Int: "Int", BlockChance: "Block %" };
 const NAMES = { CombinedDPS: "DPS", TotalEHP: "EHP", ...MORE, FireResist: "Fire Res", ColdResist: "Cold Res", LightningResist: "Lightning Res", ChaosResist: "Chaos Res" };
 const counted = new Map();
 function count(e, key, to) {
@@ -225,7 +239,44 @@ function showStats(old) {
   const s = S.stats;
   for (const k of ["CombinedDPS", "TotalEHP"]) { count($("h" + k), k, s[k] || 0); const c = $("d" + k), a = old?.[k]; if (a != null && Math.abs(a - (s[k] || 0)) > .005) { c.textContent = pct(a, s[k] || 0); c.className = "chip " + (s[k] > a ? "up" : "down"); $("h" + k).classList.remove("flash"); void $("h" + k).offsetWidth; $("h" + k).classList.add("flash"); } else c.textContent = ""; }
   for (const [, k] of RES) { const v = s[k] || 0, r = $("r" + k); r.classList.toggle("neg", v < 0); r.querySelector("i").style.width = Math.max(0, Math.min(100, v / 75 * 100)) + "%"; r.querySelector("b").textContent = Math.round(v) + "%"; }
-  for (const k in MORE) count($("m" + k), k, s[k] || 0);
+  for (const k in MORE) { count($("m" + k), k, s[k] || 0); $("m" + k).parentNode.hidden = s[k] == null; }
+  const KEY = ["enemyIsBoss", "multiplierRage", "conditionEnemyArmourBroken"], weight = (o) => (KEY.indexOf(o.id) + 1) || 9;
+  const C = $("assume"), short = (o) => o.value === true ? o.label.replace(/\?$/, "") : `${o.label}: ${o.value}`; $("assumeSum").textContent = "คิดที่ " + [...S.config].sort((a, b) => weight(a) - weight(b)).slice(0, 3).map(short).join(" · ") + (S.config.length > 3 ? ` และอีก ${S.config.length - 3} ข้อ` : "");
+  C.replaceChildren(...S.config.map((o) => optionRow(o)));
+}
+// ---------- what the numbers assume (PoB's Config)
+const setOption = (o, value) => run("กำลังคำนวณ…", async () => { const v = await call("config", { set: { [o.id]: value } }); return `${o.label} · DPS ${fmt(v.stats.CombinedDPS)}`; });
+function optionRow(o) {
+  const label = el("span", { textContent: o.label }); let input;
+  if (typeof o.value === "boolean") { input = el("input", { type: "checkbox", checked: o.value }); input.onchange = () => setOption(o, input.checked); }
+  else if (o.choices) { input = el("select", {}, ...o.choices.map((c) => el("option", { value: String(c.value), textContent: c.label }))); input.value = String(o.value); input.onchange = () => setOption(o, o.choices.find((c) => String(c.value) === input.value).value); }
+  else if (typeof o.value === "number" || o.type === "number") { input = el("input", { type: "number", value: o.value ?? "" }); input.onchange = () => input.value !== "" && setOption(o, +input.value); }
+  else input = el("button", { textContent: String(o.value ?? "เลือก"), ariaLabel: `เปลี่ยน ${o.label}`, onclick: () => openConfig(o.label) });
+  return el("label", { className: "line opt" }, label, input);
+}
+let cfgN = 0, cfgT;
+async function showConfig() {
+  const my = ++cfgN, query = $("cfgQ").value.trim(), r = await call("config", query ? { query } : {}).catch((e) => ({ error: e.message })); if (my !== cfgN) return;
+  $("cfgList").replaceChildren(...(r.error ? [el("p", { className: "down", textContent: r.error })] : r.options.length ? r.options.map((o) => { const row = optionRow(o); if (!o.used) { row.classList.add("off"); row.title = "ตอนนี้ไม่มีอะไรในบิลด์ใช้เงื่อนไขนี้"; } return row; }) : [el("p", { textContent: "ไม่มีเงื่อนไขที่ตรง" })]));
+}
+const openConfig = (query) => { $("cfgQ").value = query; if (!$("cfg").open) $("cfg").showModal(); showConfig(); };
+$("cfgBtn").onclick = () => openConfig(""); $("cfgQ").oninput = () => { clearTimeout(cfgT); cfgT = setTimeout(showConfig, 200); };
+
+// ---------- weapon sets and attribute passives on the tree
+function showSets() {
+  const p = S.points, counts = { 0: p.main }; p.weapon_sets.forEach((n, i) => counts[i + 1] = n);
+  if (+look > p.weapon_sets.length) look = "all";
+  const box = $("sets"), one = (v, text, n) => { const b = el("button", { onclick: () => { look = String(v); showSets(); showAttrs(); draw(); } }, el("i"), text, n == null ? "" : el("small", { textContent: n })); b.setAttribute("aria-pressed", String(v) === look); b.style.setProperty("--k", v === "all" ? "#ece6d8" : v ? SETS[v] : GOLD); b.title = v === "all" ? "แสดงทุกแต้ม" : v ? `เน้นแต้มของอาวุธเซ็ต ${v} แต้มใหม่จะลงเซ็ตนี้` : "เน้นแต้มผังหลัก"; return b; };
+  keep(box, () => box.replaceChildren(one("all", "ทั้งหมด"), one(0, "หลัก", counts[0]), ...p.weapon_sets.map((n, i) => one(i + 1, `เซ็ต ${i + 1}`, n))));
+  $("setsNote").textContent = +look > 0 ? `แต้มใหม่จะลงเซ็ต ${look} (ใช้ได้ ${p.weapon_set_max} แต้ม)` : ""; $("setsNote").hidden = !(+look > 0);
+}
+const ATTRS = [["str", "Str", "Strength"], ["dex", "Dex", "Dexterity"], ["int", "Int", "Intelligence"]];
+const giveAttribute = (ids, a, name) => run("กำลังคำนวณ…", async () => { const v = await call("attribute", { nodes: ids, attribute: a }); return `ตั้ง ${ids.length} โหนดเป็น ${name} แล้ว · DPS ${fmt(v.stats.CombinedDPS)}`; });
+function showAttrs() {
+  const c = S.attribute_choice, ids = (name) => Object.keys(S.attributes).filter((i) => S.attributes[i] === name).map(Number), box = $("attrs"); box.hidden = !Object.keys(S.attributes).length; if (box.hidden) return;
+  const see = (list) => () => { found = list.map((i) => nodes.get(i)).filter(Boolean); foundSet = new Set(list); foundAt = -1; frame(found, 900, .3); };
+  keep(box, () => box.replaceChildren(el("div", { className: "line" }, el("span", { textContent: "โหนด Attribute ที่เลือกไว้" })), el("div", { className: "chips" }, ...ATTRS.map(([k, short, name]) => el("button", { title: `ดูโหนดที่เลือก ${name}`, onclick: see(ids(name)) }, short + " ", el("b", { textContent: c[k] }))), ...(c.unset.length ? [el("button", { className: "unset", title: "ดูโหนดที่ยังไม่ได้เลือก", onclick: see(c.unset) }, "ยังไม่ระบุ ", el("b", { textContent: c.unset.length }))] : [])),
+    ...(c.unset.length ? [el("small", { textContent: `${c.unset.length} โหนดนี้ในโค้ดไม่ได้บอกว่าเลือกอะไร PoB จึงไม่นับ ถ้ารู้ว่าในเกมเลือกอะไรไว้ ตั้งที่นี่ได้ หรือคลิกขวาที่โหนดทีละจุด` }), el("div", { className: "chips" }, ...ATTRS.map(([k, short, name]) => el("button", { textContent: "ตั้งทั้งหมดเป็น " + short, onclick: () => giveAttribute(c.unset, k, name) })))] : [])));
 }
 function showPlan() {
   const P = $("plan"); P.hidden = !plan; P.replaceChildren(); if (!plan) return;
@@ -255,14 +306,14 @@ function show(old) {
   const same = old?.open && old.tree === S.tree && old.class === S.class, fresh = same ? [...have].filter((i) => !before.has(i)) : [], lost = same ? [...before].filter((i) => !have.has(i)) : [];
   if (!calm) { let t = now; const waves = order(fresh, before), gap = Math.min(110, 1600 / Math.max(1, waves.length)); for (const w of waves) { for (const i of w) born.set(i, t); t += gap; } for (const i of lost) gone.set(i, now); }
   $("title").textContent = $("title").title = S.name; const p = S.points, asc = S.ascendancy && S.ascendancy !== "None" ? S.ascendancy : "";
-  $("sub").textContent = `${asc || S.class} เลเวล ${S.level} · ${p.used}/${p.at_level} แต้ม · asc ${p.ascendancy}/8${p.used > p.at_level ? " · แต้มเกินเลเวล" : ""}`; $("sub").classList.toggle("down", p.used > p.at_level);
+  $("sub").textContent = `${asc || S.class} เลเวล ${S.level} · ${p.used}/${p.at_level} แต้ม · asc ${p.ascendancy}/8${p.used > p.at_level ? " · แต้มเกินเลเวล" : ""}`; $("sub").title = `ใช้ไป: ผังหลัก ${p.main} + เซ็ตที่ลงมากสุด ${Math.max(...p.weapon_sets)}${p.from.free_mastery ? " + Weapon Mastery ฟรี 1" : ""}\nมีให้ใช้: เลเวล ${p.from.level} + เควสต์ ${p.from.quests}${p.from.ascendancy ? ` + Ascendancy ${p.from.ascendancy}` : ""}${p.from.free_mastery ? " + Mastery ฟรี 1" : ""}${p.from.league ? " + แต้มโบนัสของลีก (Martyr) 1" : ""}`; $("sub").classList.toggle("down", p.used > p.at_level);
   const dot = (v) => v.replace("_", "."), aged = S.tree !== S.latest_tree; $("data").textContent = `Tree ${dot(S.tree)} · PoB ${S.pob}`; $("data").hidden = aged; $("oldTree").hidden = !aged; $("oldTree").textContent = `Tree เก่า ${dot(S.tree)} · แปลงเป็น ${dot(S.latest_tree)}`;
   $("pts").setAttribute("aria-label", `ใช้ ${p.used} จากราว ${p.at_level} แต้ม`); $("pts").firstChild.style.width = Math.min(100, p.used / p.at_level * 100) + "%";
   const c = art.classes.find((c) => c.name === S.class), face = c && single(c.ascendancies.find((a) => a.name === asc)?.background.image || c.background.image, 3); if (face && $("face").getAttribute("src") !== face) $("face").src = face;
   $("asc").disabled = !asc; $("undo").disabled = !S.undo; $("skillbox").hidden = !S.skills.length;
   if (held) keep(HOME, () => tip(nodes.get(held.id), pinAt, true)); else if (hover) tip(null);
   $("skill").replaceChildren(...S.skills.map((s, i) => el("option", { value: i + 1, textContent: s || "กลุ่ม " + (i + 1) }))); $("skill").value = S.main_skill;
-  const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was); showSets(); showAttrs(); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   if (!mine && same && (fresh.length || lost.length)) { say(`agent ${fresh.length ? "อัป " + fresh.length + " โหนด" : ""}${fresh.length && lost.length ? " และ" : ""}${lost.length ? "ถอด " + lost.length + " โหนด" : ""} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); frame([...fresh, ...lost].map((i) => nodes.get(i)).filter(Boolean), 1100, .22); }
   else if (!mine && same) { const what = agentDid(old); if (what) say(`agent ${what} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); }
   if (plan?.add?.length) frame([...add, ...rem].map((i) => nodes.get(i)).filter(Boolean), 1000, .24);
@@ -285,11 +336,11 @@ const HOME = document.querySelector("main");
 function tip(n, e, stay = false) {
   clearTimeout(tipT); const my = ++tipN, T = $("tip"); hover = n; held = n && stay ? n : null; pinAt = e; C.classList.toggle("node", !!n); path = new Set(); draw(); if (!n) { T.hidden = true; return; }
   const on = have.has(n.id), way = on ? [n.id] : reach(n.id); pathCut = on; path = new Set(way || []);
-  const info = el("div", {}, el("small", { textContent: "กำลังคำนวณ…" })), set = S.weapon_sets[n.id], name = S.attributes[n.id] || n.name, what = (n.asc || { Normal: "โหนดเล็ก", Socket: "ช่อง Jewel" }[n.type] || n.type) + (on ? " · มีอยู่แล้ว" : way ? ` · ใช้ ${way.length} แต้ม` : "") + (set ? ` · weapon set ${set}` : "");
+  const info = el("div", {}, el("small", { textContent: "กำลังคำนวณ…" })), set = S.weapon_sets[n.id], gives = on && S.attributes[n.id], name = gives === "Attribute" ? "Attribute (ยังไม่ระบุ)" : gives || n.name, lines = gives === "Attribute" ? ["ไม่ได้บอกว่าเลือก Str, Dex หรือ Int จึงไม่ถูกนับใน PoB"] : gives && ATTRS.some((a) => a[2] === gives) ? n.stats.map((s) => s.replace("any Attribute", gives)) : n.stats, what = (n.asc || { Normal: "โหนดเล็ก", Socket: "ช่อง Jewel" }[n.type] || n.type) + (on ? " · มีอยู่แล้ว" : way ? ` · ใช้ ${way.length} แต้ม` : "") + (set ? ` · อาวุธเซ็ต ${set}` : !on && way && +look > 0 && !n.asc && !/Keystone|Socket/.test(n.type) ? ` · จะลงเซ็ต ${look}` : "");
   const does = (k) => `${on ? "ถอด" : "อัป"} ${k} โหนด`, go = stay && way && el("button", { className: "main", textContent: on ? "ถอดโหนดนี้" : does(way.length), onclick: (x) => { unpin(x.detail ? C : pinBack); take(n); } });
   if (T.parentNode !== HOME) HOME.append(T); T.className = "glass" + (stay ? " stay" : ""); delete T.dataset.rarity;
-  T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: name }), el("small", { textContent: what })), ...n.stats.map((s) => el("p", { textContent: s })), el("footer", {}, info, ...(stay ? [el("div", { className: "pair" }, go || el("span"), el("button", { textContent: "ปิด", onclick: (x) => unpin(x.detail ? C : pinBack) }))] : [])));
-  T.hidden = false; if (stay) $("heard").textContent = [name, what, ...n.stats].join(" · ");
+  T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: name }), el("small", { textContent: what })), ...lines.map((s) => el("p", { textContent: s })), el("footer", {}, info, ...(stay && gives ? [el("div", { className: "chips" }, ...ATTRS.map(([k, short, full]) => { const b = el("button", { textContent: short, onclick: (x) => { unpin(x.detail ? C : pinBack); giveAttribute([n.id], k, full); } }); b.setAttribute("aria-pressed", gives === full); b.setAttribute("aria-label", "ให้โหนดนี้เป็น " + full); return b; }))] : []), ...(stay ? [el("div", { className: "pair" }, go || el("span"), el("button", { textContent: "ปิด", onclick: (x) => unpin(x.detail ? C : pinBack) }))] : [])));
+  T.hidden = false; if (stay) $("heard").textContent = [name, what, ...lines].join(" · ");
   const place = () => {
     const w = T.offsetWidth, h = T.offsetHeight, W = document.documentElement.clientWidth, right = innerWidth > 820 ? W - 376 : W; let x = e.clientX + 22 + w > right ? e.clientX - w - 22 : e.clientX + 22, y = e.clientY - 20;
     if (stay && innerWidth <= 820) { x = Math.min(e.clientX - w / 2, W - w - 8); y = e.clientY + 30 + h < innerHeight - 8 ? e.clientY + 30 : e.clientY - 30 - h; }
@@ -297,7 +348,7 @@ function tip(n, e, stay = false) {
   }; place();
   const count = async () => {
     if (busy) { if (stay) tipT = setTimeout(count, 170); return; }
-    try { const v = await call("try", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value }); if (my !== tipN) return; const ids = on ? v.removed : v.added; path = new Set(ids); if (go) go.textContent = does(ids.length); info.replaceChildren(...(stay ? [] : [el("small", { textContent: "คลิกเพื่อ" + does(ids.length) })]), deltas(v.before, v.after)); }
+    try { const v = await call("try", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value, ...target() }); if (my !== tipN) return; const ids = on ? v.removed : v.added; path = new Set(ids); if (go) go.textContent = does(ids.length); info.replaceChildren(...(stay ? [] : [el("small", { textContent: "คลิกเพื่อ" + does(ids.length) })]), deltas(v.before, v.after), ...(v.unequipped.length ? [el("small", { className: "down", textContent: "จะถืออาวุธคู่นี้ไม่ได้ ของที่หลุด: " + v.unequipped.map((u) => u.name).join(", ") })] : [])); }
     catch (x) { if (my !== tipN) return; info.replaceChildren(el("small", { textContent: x.message })); }
     place(); draw();
   }; tipT = setTimeout(count, 170);
@@ -305,7 +356,7 @@ function tip(n, e, stay = false) {
 function unpin(to = pinBack) { if ($("tip").contains(document.activeElement)) to.focus({ preventScroll: true }); tip(null); }
 function take(n) {
   const on = have.has(n.id);
-  run("กำลังคำนวณ…", async () => { const r = await call("change", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value }); return `${on ? "ถอด " + r.removed.length : "อัป " + r.added.length} โหนด · DPS ${fmt(r.before.CombinedDPS)} → ${fmt(r.stats.CombinedDPS)}`; });
+  run("กำลังคำนวณ…", async () => { const r = await call("change", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value, ...target() }), got = {}; for (const i of r.added) if (r.attributes[i]) got[r.attributes[i]] = (got[r.attributes[i]] || 0) + 1; const chose = Object.entries(got).map(([k, v]) => `${k} ${v}`).join(", "); return `${on ? "ถอด " + r.removed.length : "อัป " + r.added.length} โหนด${chose ? ` (${chose})` : ""}${r.unequipped.length ? ` · หลุด: ${r.unequipped.map((u) => u.name).join(", ")}` : ""} · DPS ${fmt(r.before.CombinedDPS)} → ${fmt(r.stats.CombinedDPS)}`; });
 }
 // Goes to a node and opens its info, for search and the arrow keys
 function visit(n, back) { const r = C.getBoundingClientRect(), s = size(); spot = n.id; pinBack = back; fly(n.x, n.y, Math.max(view.k, .25)); tip(n, { clientX: r.left + s.cx, clientY: r.top + s.cy }, true); }
@@ -326,8 +377,9 @@ C.onpointermove = (e) => {
 const lift = (e) => { fingers.delete(e.pointerId); C.classList.remove("drag"); const was = drag; drag = null; return was && !moved; };
 C.onpointerup = (e) => {
   if (!lift(e)) return; const n = hit(e), mouse = e.pointerType === "mouse"; if (!n || mouse) tip(null); if (!n) return;
-  if (mouse) take(n); else { pinBack = C; tip(n, { clientX: e.clientX, clientY: e.clientY }, true); } // a finger cannot hover: read first, then the button
+  if (mouse && e.button) return; if (mouse) take(n); else { pinBack = C; tip(n, { clientX: e.clientX, clientY: e.clientY }, true); } // a finger cannot hover: read first, then the button
 };
+C.oncontextmenu = (e) => { e.preventDefault(); const n = hit(e); if (n) { pinBack = C; tip(n, { clientX: e.clientX, clientY: e.clientY }, true); } };
 C.onpointercancel = lift; C.onpointerleave = () => { if (!drag && !held) tip(null); };
 C.addEventListener("wheel", (e) => { e.preventDefault(); if (hover) tip(null); const r = C.getBoundingClientRect(); zoom(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.sign(e.deltaY) * Math.min(120, Math.abs(e.deltaY) * (e.deltaMode ? 33 : 1)) * .0022)); }, { passive: false });
 new ResizeObserver(draw).observe(C);
@@ -340,7 +392,7 @@ const undo = () => S?.undo && run("กำลังย้อน…", async () => 
 $("skill").onchange = () => run("กำลังคำนวณ…", async () => { await call("main_skill", { group: +$("skill").value }); });
 $("copy").onclick = () => run("", async () => { const { code } = await call("export"); await navigator.clipboard.writeText(code); return "คัดลอกแล้ว นำไป Import ใน PoB ได้เลย"; });
 seg("goal", "dps"); seg("attr", "dex"); for (const [i, o] of [["points", "pv"], ["respec", "rv"]]) ($(i).oninput = () => $(o).textContent = $(i).value)();
-$("go").onclick = () => { if (busy) return; $("go").classList.add("busy"); $("go").textContent = "กำลังลองทีละโหนด…"; run("PoB กำลังลองโหนดให้ อาจใช้เวลาสักครู่", async () => { await call("plan", { goal: $("goal").value, points: +$("points").value, respec: +$("respec").value, attribute: $("attr").value }); }).finally(() => { $("go").classList.remove("busy"); $("go").textContent = "หาแผน"; }); };
+$("go").onclick = () => { if (busy) return; $("go").classList.add("busy"); $("go").textContent = "กำลังลองทีละโหนด…"; run("PoB กำลังลองโหนดให้ อาจใช้เวลาสักครู่", async () => { await call("plan", { goal: $("goal").value, points: +$("points").value, respec: +$("respec").value, attribute: $("attr").value, ...target() }); }).finally(() => { $("go").classList.remove("busy"); $("go").textContent = "หาแผน"; }); };
 const make = (cls, ascendancy) => { $("open").close(); first = true; run("กำลังสร้าง…", async () => { await call("new", { class: cls, level: Math.min(100, Math.max(1, Math.round(+$("level").value) || 1)), ...(ascendancy ? { ascendancy } : {}) }); }); };
 function card(name, image, onclick) { return el("button", { onclick }, el("img", { src: single(image, 3) || "", alt: "" }), name); }
 function pickClass() { $("classTitle").textContent = "หรือเริ่มจากบิลด์เปล่า"; $("classes").replaceChildren(...art.classes.filter((c) => c.ascendancies?.length).map((c) => card(c.name, c.background.image, () => pickAsc(c)))); }
@@ -383,6 +435,12 @@ $("reportsBtn").onclick = async () => {
 // ---------- gems
 let skillNames = false;
 const stone = (c) => el("i", { className: "stone g" + (c || 0) });
+// The gem's picture from poe2db; its colour alone until it arrives, or when there is none (skills that come from gear)
+function gemArt(x) {
+  const box = el("span", { className: "pic gemart g" + (x.color || 0) + (x.lineage ? " lineage" : "") }, stone(x.color)); if (!x.name || noPicture.has(x.name)) return box;
+  const img = el("img", { alt: "", loading: "lazy", draggable: false }); img.onload = () => box.classList.add("ready"); img.onerror = () => { noPicture.add(x.name); img.remove(); }; img.src = "/item/" + encodeURIComponent(x.name); box.append(img); return box;
+}
+const gemNamed = (name) => S.groups.flatMap((g) => g.gems).find((x) => x.name === name) || { name };
 function showGems() {
   $("groups").replaceChildren(...S.groups.map((g, i) => {
     const n = i + 1, main = n === S.main_skill, box = el("div", { className: "group" + (main ? " main" : "") }), sup = g.gems.filter((x) => x.support).length;
@@ -391,23 +449,58 @@ function showGems() {
       const acts = el("span", { className: "acts" });
       if (x.support) acts.append(el("button", { className: "icon", textContent: "เปลี่ยน", ariaLabel: "เปลี่ยน " + x.name, onclick: () => suggest(n, k + 1, x.name) }));
       if (!g.source) acts.append(el("button", { className: "icon", textContent: "✕", ariaLabel: "ถอด " + x.name, onclick: () => run("กำลังคำนวณ…", async () => { await call("gem", { group: n, index: k + 1, remove: true }); }) }));
-      box.append(el("div", { className: `gem ${x.support ? "sup" : "skill"}${x.enabled ? "" : " off"}`, title: x.text || "" }, stone(x.color), el("b", { textContent: x.name }), x.support || g.source ? el("span") : el("span", {}, num("level", 40), " ", num("quality", 100)), acts));
+      box.append(el("div", { className: `gem ${x.support ? "sup" : "skill"}${x.enabled ? "" : " off"}`, title: x.text || "" }, gemArt(x), el("b", {}, x.name, x.lineage ? el("small", { className: "tagged", textContent: "Lineage" }) : ""), x.support || g.source ? el("span") : el("span", {}, num("level", 40), " ", num("quality", 100)), acts));
     });
     const foot = el("div", { className: "line" }, el("small", { textContent: g.source ? "มาจากไอเทมหรืออาวุธ" : `ซัพพอร์ต ${sup}/5` }));
     if (!g.source) { const w = el("select", { title: "ใช้กับอาวุธชุดไหน", onchange: () => run("กำลังคำนวณ…", async () => { try { await call("gem", { group: n, weapon_set: +w.value }); } catch (e) { keep($("groups"), showGems); throw e; } }) }, el("option", { value: 0, textContent: "ทุกชุด" }), ...Array.from({ length: S.weapon_set_count }, (_, k) => el("option", { value: k + 1, textContent: "ชุด " + ROMAN[k + 1] }))); w.setAttribute("aria-label", "ชุดอาวุธของสกิลนี้"); w.value = g.sets.length === 1 ? g.sets[0] : 0; foot.append(w); }
     const right = el("span", { className: "acts" }); if (!main) right.append(el("button", { className: "icon", textContent: "ตั้งเป็นสกิลหลัก", onclick: () => run("กำลังคำนวณ…", async () => { await call("main_skill", { group: n }); }) }));
+    if (g.enabled) right.append(el("button", { textContent: "คุ้มไหม", title: "ดูว่าแต่ละเจมให้เท่าไร และอัปตัวไหนคุ้ม", ariaLabel: `ดูว่าเจมของ ${S.skills[i]} คุ้มไหม`, onclick: () => inspect(n) }));
     if (!g.source && sup < 5) right.append(el("button", { textContent: "หาซัพพอร์ต", onclick: () => suggest(n) })); foot.append(right); box.append(foot); return box;
   }));
   if (!S.groups.length) $("groups").append(el("p", { textContent: "ยังไม่มีสกิล เพิ่มสกิลแรกด้านล่าง" }));
 }
-function suggest(group, replace, name) {
-  run("PoB กำลังลองซัพพอร์ตทุกตัว…", async () => {
-    const r = await call("suggest_gems", { group, ...(replace ? { replace } : {}) });
-    $("suggestTitle").textContent = replace ? `แทน ${name} ด้วยอะไรดี` : "ซัพพอร์ตที่เพิ่มดาเมจได้";
-    $("suggestSub").textContent = `ลองแล้ว ${r.tested} ตัว ตอนนี้ DPS ${fmt(r.dps)}${r.note ? " (สกิลนี้ไม่มีดาเมจเอง วัดจากสกิลหลัก)" : ""} อ่านเงื่อนไขก่อนเลือก บางตัวต้องฆ่ามอนหรือมีบัฟก่อนจึงได้ผลตามนี้`;
-    $("suggestList").replaceChildren(...r.results.map((x) => el("button", { onclick: () => { $("suggest").close(); run("กำลังใส่…", async () => { const s = await call("gem", { group, add: x.name, ...(replace ? { index: replace } : {}) }); return `ใส่ ${x.name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}`; }); } }, stone(x.color), el("span", {}, el("b", { textContent: x.name }), x.lineage ? el("small", { className: "down", textContent: "Lineage: หายาก ใส่ได้จำกัด" }) : "", el("small", { textContent: x.text || "" }), x.worse.length ? el("small", { className: "down", textContent: "ทำให้ขาด: " + x.worse.join(", ") }) : ""), el("span", { className: "side" }, el("b", { className: "up", textContent: pct(r.dps, x.dps) }), el("small", { textContent: x.mana ? `มานา ${x.mana > 0 ? "+" : ""}${fmt(x.mana)}` : "" })))));
-    if (!r.results.length) $("suggestList").append(el("p", { textContent: "ไม่มีตัวไหนเพิ่มดาเมจได้มากกว่านี้" }));
-    $("suggest").showModal();
+// "the enemy: Fully Broken Armour" as PoB has it, and what else its DPS does not tell
+const WARN = { needs: "ต้องมี", consumes: "ใช้แล้วหมด", conflict: "ขัดกัน", not_counted: "PoB ไม่นับ", lineage_used: "ใช้อยู่แล้ว" };
+const inThai = (t) => t.replace(/^the enemy: /, "ศัตรู ").replace(/^you: /, "ตัวเรา ").replace("distance to the enemy", "ระยะห่างจากศัตรูที่พอดี")
+  .replace(/^Heavy Stun sets off (.+), which PoB does not count in DPS$/, "Heavy Stun เรียก $1 ซึ่งไม่ได้รวมใน DPS")
+  .replace(/^PoB changes no number for it: /, "ไม่มีตัวเลขใน PoB ผลของเจม: ")
+  .replace(/^It uses up Fully Broken Armour.*$/, "ใช้ Fully Broken Armour ทิ้ง แต่ Config นับว่าเกราะศัตรูแตกตลอด DPS นี้จึงสูงเกินจริง ถ้าไม่ได้ทำให้เกราะแตกใหม่ก่อนทุกฮิต")
+  .replace(/^The skill can no longer break Armour itself, which (.+) is there for$/, "สกิลนี้จะทำเกราะแตกเองไม่ได้อีก ซึ่งเป็นหน้าที่ของ $1")
+  .replace(/^(.+) is a Lineage support already used in (.+)$/, "$1 เป็นเจม Lineage ที่ใช้อยู่ใน $2 แล้ว");
+const warnRows = (list) => list.map((w) => el("small", { className: "warn " + w.kind + (w.on === false ? " bad" : "") }, el("i", { textContent: WARN[w.kind] || w.kind }), " " + inThai(w.text) + (w.on === true ? " (ตอนนี้ตั้งว่ามี)" : w.on === false ? " (ตอนนี้ตั้งว่าไม่มี)" : "")));
+const lacks = (sets) => sets.filter((w) => w.missing.length).map((w) => el("small", { className: "down", textContent: `อาวุธเซ็ต ${w.set} จะขาด ${w.missing.map((m) => `${m.what} ${fmt(m.short)}`).join(", ")}` }));
+const SIDE = [["CombinedDPS", "DPS"], ["AverageHit", "ดาเมจต่อฮิต"], ["AverageBurstDamage", "Burst"], ["AreaOfEffectRadiusMetres", "รัศมี AoE (ม.)"], ["Targets", "จำนวนเป้า"], ["HitRate", "ฮิต/วินาที"], ["Duration", "อยู่นาน (วิ)"], ["ManaCost", "มานา"], ["TotalEHP", "EHP"]];
+function sideBySide(a, b, was, now) {
+  const t = el("table", { className: "versus" }, el("tr", {}, el("th"), el("th", { textContent: was }), el("th", { textContent: now }), el("th")));
+  for (const [k, label] of SIDE) { if (a[k] == null && b[k] == null) continue; const x = a[k] || 0, y = b[k] || 0, same = Math.abs(x - y) < .005, good = k === "ManaCost" ? y < x : y > x; t.append(el("tr", {}, el("th", { textContent: label }), el("td", { textContent: fmt(x) }), el("td", { textContent: fmt(y) }), el("td", { className: same ? "" : good ? "up" : "down", textContent: same ? "เท่าเดิม" : pct(x, y) }))); }
+  return t;
+}
+let asked = null;
+function suggest(group, replace, name) { asked = { group, replace, name }; run("PoB กำลังลองซัพพอร์ตทุกตัว…", findSupports); }
+async function findSupports() {
+  const { group, replace, name } = asked, mode = $("gemMode").value, r = await call("suggest_gems", { group, mode, ...(replace ? { replace } : {}) });
+  $("suggestTitle").textContent = `${r.skill}: ` + (replace ? `แทน ${name} ด้วยอะไรดี` : "ซัพพอร์ตที่ช่วยได้");
+  $("suggestSub").textContent = `ลองแล้ว ${r.tested} ตัว ตอนนี้ DPS ของสกิลนี้ ${fmt(r.dps)}${r.note?.startsWith("This skill") ? " (สกิลนี้ไม่มีดาเมจเอง วัดจากสกิลหลัก)" : ""} ${mode === "farm" ? "เรียงแบบฟาร์ม: ดาเมจ × พื้นที่ × จำนวนเป้า" : "เรียงแบบบอส: ดาเมจตัวเดียว"} กดชื่อเพื่อเทียบก่อนใส่`;
+  const put = (x) => { $("suggest").close(); run("กำลังใส่…", async () => { const s = await call("gem", { group, add: x.name, ...(replace ? { index: replace } : {}) }); return `ใส่ ${x.name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}`; }); };
+  $("suggestList").replaceChildren(...r.results.map((x) => {
+    const two = el("span", { className: "two" }, ...[["ครบเงื่อนไข", x.met], ["ไม่มีเงื่อนไข", x.unmet]].map(([t, v]) => el("span", {}, el("small", { textContent: t }), el("b", { className: v > r.dps + .5 ? "up" : v < r.dps - .5 ? "down" : "", textContent: Math.abs(v - r.dps) < .5 ? "เท่าเดิม" : pct(r.dps, v) }))));
+    const box = el("details", { className: "sup" }, el("summary", {}, gemArt(x), el("span", {}, el("b", { textContent: x.name }), x.lineage ? el("small", { className: "tagged", textContent: "Lineage" }) : "", ...warnRows(x.warnings), ...lacks(x.weapon_sets), x.worse.length ? el("small", { className: "down", textContent: "ทำให้ขาด: " + x.worse.join(", ") }) : ""), two));
+    box.append(el("p", { textContent: x.text || "" }), sideBySide(r.stats, x.stats, replace ? name : "ตอนนี้", x.name), el("button", { className: "main", textContent: replace ? `ใส่แทน ${name}` : `ใส่ ${x.name}`, onclick: () => put(x) })); return box;
+  }));
+  if (!r.results.length) $("suggestList").append(el("p", { textContent: `ลองครบ ${r.tested} ตัวแล้ว ไม่มีตัวไหนทำให้ตัวเลขของสกิลนี้ดีขึ้น` }));
+  if (r.not_counted.length) $("suggestList").append(el("details", { className: "sup" }, el("summary", {}, el("span", {}, el("b", { textContent: `มีผลกับบิลด์นี้ แต่ PoB ไม่นับ ${r.not_counted.length} ตัว` }))), ...r.not_counted.map((x) => el("div", { className: "slot" }, el("b", { className: "withart" }, gemArt(x), x.name, x.lineage ? el("small", { className: "tagged", textContent: "Lineage" }) : ""), el("button", { textContent: "ใส่", ariaLabel: "ใส่ " + x.name, onclick: () => put(x) }), el("small", { textContent: x.text || "" })))));
+  if (!$("suggest").open) $("suggest").showModal();
+}
+seg("gemMode", "boss"); for (const b of $("gemMode").children) b.addEventListener("click", () => asked && run("PoB กำลังลองใหม่…", findSupports));
+// What each support now in a skill is worth, and what a level or quality would add
+function inspect(group) {
+  run("PoB กำลังลองถอดและอัปทีละเจม…", async () => {
+    const g = S.groups[group - 1], r = await call("suggest_gems", { group }).catch((e) => ({ current: [], note: e.message, stats: {} })), up = g.source ? { results: [] } : await call("gem_upgrades", { group });
+    const base = up.stats || r.stats; $("inspectTitle").textContent = S.skills[group - 1]; $("inspectSub").textContent = base.CombinedDPS ? `DPS ของสกิลนี้ ${fmt(base.CombinedDPS)}` : "สกิลนี้ไม่มีดาเมจเองใน PoB";
+    const raise = (x) => { $("inspect").close(); run("กำลังคำนวณ…", async () => { await call("gem", { group, index: x.index, [x.what]: x.to }); return `${x.name} ${x.what === "level" ? "เลเวล" : "Quality"} ${x.to} แล้ว`; }); };
+    $("inspectBody").replaceChildren(el("h3", { textContent: "อัปเจมตัวไหนคุ้ม" }), ...(up.results.length ? up.results.map((x) => { const d = base.CombinedDPS ? pct(base.CombinedDPS, x.dps) : "", none = Math.abs(x.dps - (base.CombinedDPS || 0)) < .5, e = Math.abs(x.ehp - (base.TotalEHP || 0)) < .5 ? "" : `EHP ${pct(base.TotalEHP, x.ehp)}`; return el("div", { className: "slot" }, el("b", { className: "withart" }, gemArt(gemNamed(x.name)), `${x.name} ${x.what === "level" ? "เลเวล" : "Quality"} ${x.from} → ${x.to}`), el("button", { textContent: "อัป", ariaLabel: `อัป ${x.name} ${x.what === "level" ? "เลเวล" : "Quality"} ${x.to}`, onclick: () => raise(x) }), el("small", { className: none && !e ? "" : "up", textContent: [none ? "DPS เท่าเดิม" : `DPS ${d}`, e].filter(Boolean).join(" · ") + (x.what === "level" && x.to > 20 ? " · เกิน 20 ต้องมาจาก corrupt หรือของที่เพิ่มเลเวล" : "") }), ...(x.worse.length ? [el("small", { className: "down", textContent: "ทำให้ขาด: " + x.worse.join(", ") })] : [])); }) : [el("p", { textContent: g.source ? "ไอเทมให้สกิลนี้มา เลเวลจึงอยู่กับไอเทม" : "เจมในสกิลนี้เต็มแล้ว" })]),
+      el("h3", { textContent: "ซัพพอร์ตที่ใส่อยู่คุ้มแค่ไหน" }), ...(r.current.length ? r.current.map((c) => el("div", { className: "slot" }, el("b", { className: "withart" }, gemArt(gemNamed(c.name)), c.name), el("button", { textContent: "เปลี่ยน", ariaLabel: "เปลี่ยน " + c.name, onclick: () => { $("inspect").close(); suggest(group, c.index, c.name); } }), c.counted ? el("small", { textContent: `ถ้าถอด DPS ${Math.abs(c.loses) < .5 ? "เท่าเดิม (มีผลกับค่าอื่น)" : fmt(c.loses)} · ครบเงื่อนไขให้ ${fmt(c.met)} ไม่มีเงื่อนไขให้ ${fmt(c.unmet)}` }) : el("small", { className: "tagged", textContent: "PoB ไม่นับ: " + inThai(c.warnings.find((w) => w.kind === "not_counted")?.text || "").replace("ไม่มีตัวเลขใน PoB ผลของเจม: ", "") }), ...warnRows(c.warnings.filter((w) => c.counted || w.kind !== "not_counted")))) : [el("p", { textContent: r.note || "ยังไม่มีซัพพอร์ต" })]));
+    $("inspect").showModal();
   });
 }
 $("newSkill").onsubmit = (e) => { e.preventDefault(); const add = $("skillName").value.trim(); if (add) run("กำลังเพิ่ม…", async () => { await call("gem", { add, main: !S.stats.CombinedDPS }); $("skillName").value = ""; }); };
@@ -457,16 +550,30 @@ function itemTip(target, item, args, foot) {
     const head = el("div", { className: "head" }, ...lines.slice(0, at < 0 ? lines.length : at).map((l) => coloured(l, "b"))), body = el("div", { className: "body" });
     if (at >= 0) for (const l of lines.slice(at + 1)) body.append(l ? coloured(l) : el("hr"));
     const last = foot || (tipData?.without && el("footer", {}, el("small", { textContent: "ถ้าถอดชิ้นนี้ออก" }), deltas(tipData.now, tipData.without)));
-    T.replaceChildren(head, body, ...(last ? [last] : []));
+    const held = socketText(item); if (tipData?.other_set) held.push(el("small", { textContent: `อยู่กับอาวุธเซ็ต ${tipData.other_set} สกิลหลักตอนนี้ไม่ได้ใช้เซ็ตนี้` }));
+    T.replaceChildren(head, body, ...(held.length ? [el("div", { className: "held" }, ...held)] : []), ...(last ? [last] : []));
   });
   draw(tips.get(key)); if (tips.has(key) || busy) return;
   call("item_tip", args).then((v) => { tips.set(key, v); if (my === itemTipN && target.isConnected) draw(v); }).catch(() => {});
 }
 const hoverable = (e, show) => { e.onpointerenter = show; e.onfocus = () => e.matches(":focus-visible") && show(); e.onpointerleave = e.onblur = tipAway; return e; };
+// What is socketed in an item, over its picture. An imported item has its runes only as lines, without names
+const inside = (i) => [...(i.jewels || []), ...(i.runes || []).map((name) => ({ name, base: name, rarity: "NORMAL", type: "Rune" }))];
+function sockets(i) {
+  const list = inside(i), lines = list.length ? 0 : (i.enchants || []).length; if (!list.length && !lines) return [];
+  return [el("span", { className: "sockets" }, ...list.map((j) => picture(j)), ...(lines ? [el("em", { textContent: "◆" + (lines > 1 ? lines : "") })] : []))];
+}
+function socketText(i) {
+  const list = inside(i), out = [];
+  if (list.length) out.push(el("small", { textContent: "ในช่องของชิ้นนี้" }), ...list.flatMap((j) => [el("b", { className: j.rarity, textContent: j.name + (j.base && j.base !== j.name ? ` (${j.base})` : "") }), ...(j.lines || []).map((l) => el("p", { textContent: l }))]));
+  else if ((i.enchants || []).length) out.push(el("small", { textContent: `◆ รูนหรือ enchant ${i.enchants.length} บรรทัด (โค้ดไม่ได้เก็บชื่อรูน)` }));
+  return out;
+}
 function cell(i) {
   const p = plain(i.slot), label = i.label === "Jewel" ? "Jewel" : slotName(i.slot), kind = i.type || EMPTY[p] || p.replace(/ \d+$/, "");
   const b = el("button", { className: "cell " + (i.name ? "has " + i.rarity : "none"), onclick: () => { tipAway(); openSlot(i); } }, i.name ? picture(i) : art24(kind)); b.setAttribute("aria-label", i.name ? `${label}: ${i.name}` : `${label}: ว่าง กดเพื่อเลือกของ`);
   const at = PLACE[p]; if (at) { b.style.gridArea = `${at[1] + 1}/${at[0]}/span ${at[3]}/span ${at[2]}`; if (at[2] > 1 && at[3] > 1 && i.name) b.append(el("small", { textContent: i.name })); }
+  if (i.name) b.append(...sockets(i));
   return hoverable(b, () => i.name ? itemTip(b, i, { slot: i.slot }) : tipBeside(b, (T) => { delete T.dataset.rarity; T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: label }), el("small", { textContent: "ว่าง กดเพื่อดูว่าใส่อะไรดี" }))); }));
 }
 function showItems(old) {
@@ -480,9 +587,17 @@ function showItems(old) {
       el("b", { textContent: s ? `เซ็ต ${k + 1}` : `+ เซ็ต ${k + 1}` }), el("small", { textContent: s ? (seenSets.has(s.id) ? "DPS " + fmt(seenSets.get(s.id)) : s.name) : "คัดลอก" }));
     b.style.setProperty("--k", SETCOLOR(k + 1)); if (s) b.setAttribute("aria-pressed", s.active); return b;
   }), ...(S.item_sets.length > 1 ? [el("button", { className: "icon", textContent: "ลบเซ็ตนี้", onclick: () => run("กำลังลบ…", async () => { await call("item_set", { remove: open.id }); return `ลบ ${open.name} แล้ว กดย้อนกลับได้`; }) })] : []));
-  const main = S.items.filter((i) => PLACE[plain(i.slot)]), extra = S.items.filter((i) => !PLACE[plain(i.slot)] && (i.name || i.label === "Jewel" || !/^(Arm|Leg) /.test(i.slot)));
+  const main = S.items.filter((i) => PLACE[plain(i.slot)]), extra = S.items.filter((i) => !/ Jewel Socket \d$/.test(i.slot) && !PLACE[plain(i.slot)] && (i.name || i.label === "Jewel" || !/^(Arm|Leg) /.test(i.slot)));
   const hold = (side) => { const hands = el("div", { className: "seg small hands " + side }, ...Array.from({ length: S.weapon_set_count }, (_, k) => { const b = el("button", { textContent: ROMAN[k + 1], title: `ถืออาวุธชุด ${ROMAN[k + 1]}`, onclick: () => S.weapon_set !== k + 1 && run("กำลังสลับอาวุธ…", async () => { await call("weapon_set", { set: k + 1 }); }) }); b.setAttribute("aria-checked", S.weapon_set === k + 1); b.setAttribute("role", "radio"); b.style.setProperty("--k", SETCOLOR(k + 1)); return b; })); hands.setAttribute("role", "radiogroup"); hands.setAttribute("aria-label", "ชุดอาวุธที่ถือ"); return hands; };
   $("doll").replaceChildren(hold("left"), hold("right"), ...main.map(cell)); $("bits").replaceChildren(...extra.map(cell)); $("bits").hidden = !extra.length;
+  const arms = S.weapons; $("arms").hidden = !arms.length; $("arms").replaceChildren(...Array.from({ length: S.weapon_set_count }, (_, k) => {
+    const mine = arms.filter((w) => w.weapon_set === k + 1), row = el("div", { className: "arm" + (S.weapon_set === k + 1 ? " on" : "") }, el("b", { textContent: `เซ็ต ${k + 1}` }), ...mine.map((w) => { const b = el("button", { className: "cell has " + w.rarity, onclick: () => S.weapon_set === k + 1 ? openSlot(w) : run("กำลังสลับอาวุธ…", async () => { await call("weapon_set", { set: k + 1 }); }) }, picture(w), ...sockets(w)); b.setAttribute("aria-label", `อาวุธเซ็ต ${k + 1}: ${w.name}${inside(w).length ? " มี " + inside(w).map((j) => j.name).join(", ") : ""}`); return hoverable(b, () => itemTip(b, w, { slot: w.slot })); }), mine.length ? "" : el("small", { textContent: "ว่าง" }));
+    row.style.setProperty("--k", SETCOLOR(k + 1)); return row;
+  }));
+  $("emptyNote").hidden = !main.some((i) => i.name) || S.items.some((i) => /^(Flask|Charm)/.test(i.slot) && i.name);
+  const charms = S.items.filter((i) => /^Charm/.test(i.slot) && i.name).length;
+  $("charmNote").hidden = !S.charms.from || charms > 0;
+  $("charmNote").textContent = `${S.charms.from} ให้โบนัสตาม Charm ที่ใส่ แต่บิลด์นี้ยังไม่มี Charm ตัวเลขจึงยังไม่ครบ กดช่อง Charm แล้วเลือกให้ตรงกับในเกม`;
   const N = $("wsNote"), g = S.groups[S.main_skill - 1], off = g && S.skill_weapon_set && S.skill_weapon_set !== S.weapon_set; N.hidden = !off;
   if (off) N.replaceChildren(`สกิลหลัก ${S.skills[S.main_skill - 1]} ใช้อาวุธชุด ${ROMAN[S.skill_weapon_set]} อยู่ ตัวเลขจึงคิดจากชุดนั้น `, ...(g.source ? [] : [el("button", { textContent: `ให้ใช้ชุด ${ROMAN[S.weapon_set]}`, onclick: () => run("กำลังคำนวณ…", async () => { await call("gem", { group: S.main_skill, weapon_set: S.weapon_set }); }) })]));
 }
@@ -499,11 +614,11 @@ function findUniques() {
   const my = ++uN, slot = slotOpen, query = $("uq").value.trim(); $("uNote").textContent = "PoB กำลังลองใส่ทีละชิ้น…";
   call("uniques", { slot, goal: $("uSort").value, ...(query ? { query } : {}) }).then((r) => {
     if (my !== uN) return;
-    $("uNote").textContent = r.total ? `Unique ที่ใส่ช่องนี้ได้ ${r.total} ชิ้น${r.total > r.results.length ? ` แสดง ${r.results.length} ชิ้นแรก` : ""} คิดที่ค่า roll กลาง ของ Rare ให้วางข้อความในช่องลองไอเทม` : "ไม่มี Unique ที่ตรงกับคำค้นในช่องนี้";
+    const charm = /^Charm/.test(slot); $("uNote").textContent = charm ? r.total ? `Charm ที่ใส่ได้ ${r.total} แบบ${S.charms.from ? ` บรรทัดใต้ชื่อคือโบนัสที่ได้ผ่าน ${S.charms.from} แบบซ้ำไม่ได้เพิ่ม` : ""}` : "ไม่มี Charm ที่ตรงกับคำค้น" : r.total ? `Unique ที่ใส่ช่องนี้ได้ ${r.total} ชิ้น${r.total > r.results.length ? ` แสดง ${r.results.length} ชิ้นแรก` : ""} คิดที่ค่า roll กลาง ของ Rare ให้วางข้อความในช่องลองไอเทม` : "ไม่มี Unique ที่ตรงกับคำค้นในช่องนี้";
     $("uList").replaceChildren(...r.results.map((x) => {
-      const late = x.level > S.level, b = el("button", { onclick: () => { tipAway(); $("slotBox").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { unique: x.unique, slot }); return `ใส่ ${x.name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}`; }); } }, picture({ name: x.name, rarity: "UNIQUE", type: x.type }), el("span", {}, el("b", { className: "UNIQUE", textContent: x.name }), el("small", { textContent: x.base }), late ? el("small", { className: "down", textContent: `ต้องเลเวล ${x.level}` }) : "", x.worse.length ? el("small", { className: "down", textContent: "ทำให้ขาด: " + x.worse.join(", ") }) : ""),
+      const what = x.unique ? { unique: x.unique } : { text: x.text }, rarity = x.unique ? "UNIQUE" : "NORMAL", late = x.level > S.level, b = el("button", { onclick: () => { tipAway(); $("slotBox").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { ...what, slot }); return `ใส่ ${x.name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}`; }); } }, picture({ name: x.name, base: x.base, rarity, type: x.type }), el("span", {}, el("b", { className: rarity, textContent: x.name }), x.base !== x.name ? el("small", { textContent: x.base }) : "", ...(x.grants || []).map((g) => el("small", { className: g.counted ? "grant" : "grant tagged", textContent: g.text + (g.counted ? "" : " (PoB ไม่นับ)") })), x.already ? el("small", { className: "down", textContent: "ใส่อยู่ช่องอื่นแล้ว โบนัสไม่ซ้อน" }) : "", late ? el("small", { className: "down", textContent: `ต้องเลเวล ${x.level}` }) : "", x.worse.length ? el("small", { className: "down", textContent: "ทำให้ขาด: " + x.worse.join(", ") }) : ""),
         el("span", { className: "side" }, ...[["DPS", r.dps, x.dps], ["EHP", r.ehp, x.ehp]].map(([n, a, v]) => el("span", { className: Math.abs(a - v) < .01 ? "" : v > a ? "up" : "down", textContent: `${n} ${Math.abs(a - v) < .01 ? "เท่าเดิม" : pct(a, v)}` }))));
-      return hoverable(b, () => itemTip(b, { name: x.name, base: x.base, rarity: "UNIQUE" }, { unique: x.unique }));
+      return hoverable(b, () => itemTip(b, { name: x.name, base: x.base, rarity }, what));
     }));
   }).catch((e) => { if (my === uN) $("uNote").textContent = e.message; });
 }
@@ -593,7 +708,7 @@ $("itemText").oninput = () => {
 };
 
 // ---------- agents: Claude, Codex or any other program that speaks MCP
-const MCP = location.origin + "/mcp", TOOLS = { state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_item: "ลองไอเทม", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", try_convert_tree: "ลองแปลง tree", convert_tree: "แปลง tree", uniques: "ค้นหา Unique", edit_item: "แต่งไอเทม", item_options: "หา mod/rune", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
+const MCP = location.origin + "/mcp", TOOLS = { state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_gem: "ลองเจม", gem_upgrades: "ดูว่าอัปเจมไหนคุ้ม", summary: "สรุปทุกสกิลและทุกเซ็ต", config: "เงื่อนไขที่ใช้คิด", compare: "เทียบกับอีกบิลด์", attribute: "ตั้งโหนด attribute", try_item: "ลองไอเทม", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", try_convert_tree: "ลองแปลง tree", convert_tree: "แปลง tree", uniques: "ค้นหา Unique", edit_item: "แต่งไอเทม", item_options: "หา mod/rune", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
 const ago = (ms) => ms < 5e3 ? "เมื่อครู่" : ms < 6e4 ? `${Math.round(ms / 1e3)} วินาทีก่อน` : ms < 36e5 ? `${Math.round(ms / 6e4)} นาทีก่อน` : `${Math.round(ms / 36e5)} ชั่วโมงก่อน`;
 const copyRow = (text) => el("div", { className: "copy" }, el("code", { textContent: text }), el("button", { textContent: "คัดลอก", onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = "คัดลอกแล้ว"; } catch { b.textContent = "คัดลอกไม่ได้"; } setTimeout(() => b.textContent = "คัดลอก", 1500); } }));
 let aiT;
