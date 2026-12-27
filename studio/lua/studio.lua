@@ -93,10 +93,30 @@ do
 end
 local function recalc() build.buildFlag = true; runCallback("OnFrame") end
 local function need() if not name then fail("No build is open. Load or create one first.") end freshRadius(build.calcsTab.calcs) end
+-- What the skill takes from Mana, Life and energy shield in a second of steady use, and what comes back: regeneration and
+-- drain, and leech while it hits. lasts: seconds until empty; nothing when it can go on. idle: the same without a hit.
+-- Flasks, kills and the recharge of energy shield are not in it.
+local function poolsOf(out)
+	local list, shared = array({}), out.EnergyShieldProtectsMana
+	for _, p in ipairs({ { "Mana", "ManaUnreserved", "Mana" }, { "Life", "LifeUnreserved", "Life" }, { "EnergyShield", "EnergyShield", "ES" } }) do
+		local pool, size = p[1], num(out[p[2]]) or 0
+		local cost = (num(out[p[3] .. "PerSecondCost"]) or 0) + (num(out[p[3] .. "PercentPerSecondCost"]) or 0) / 100 * (num(out[pool]) or 0)
+		local regen, leech = num(out["Net" .. pool .. "Regen"]) or num(out[pool .. "RegenRecovery"]) or 0, num(out[pool .. "LeechGainRate"]) or 0
+		-- Eldritch Battery and its like: energy shield pays the Mana cost first, then Mana does
+		if shared and pool == "EnergyShield" then size, regen, leech = size + (num(out.ManaUnreserved) or 0), regen + (num(out.ManaRegenRecovery) or 0), leech + (num(out.ManaLeechGainRate) or 0) end
+		if size > 0 and (cost > 0 or regen ~= 0 or leech > 0) then
+			local net, once = regen + leech - cost, num(out[p[3] .. "Cost"]) or 0
+			list[#list + 1] = { pool = pool, size = size, cost = num(cost), regen = regen, leech = leech, net = num(net), lasts = net < 0 and num(size / -net) or nil,
+				idle = net >= 0 and regen < 0 and num(size / -regen) or nil, uses = once > 0 and math.floor(size / once) or nil }
+		end
+	end
+	return list
+end
 local function pick(out)
 	local t = {}
 	for _, k in ipairs(STATS) do t[k] = num(out[k]) or (type(out.MainHand) == "table" and num(out.MainHand[k])) or nil end
 	t.HitRate = num(out.HitSpeed) or t.Speed
+	for _, p in ipairs(poolsOf(out)) do t[p.pool .. "Net"], t[p.pool .. "Lasts"] = p.net, p.lasts end
 	return t
 end
 local function snapshot() return { xml = build:SaveDB("studio"), name = name } end
@@ -438,7 +458,7 @@ function M.state()
 	for i, g in ipairs(build.skillsTab.socketGroupList) do skills[i] = clean(g.displayLabel or g.label) end
 	return {
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
-		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
+		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), upkeep = M.describe.upkeep(), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
 		points = points(), config = M.describe.config(), skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
 		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), gem_conflicts = M.describe.gem_conflicts(), affinities = M.describe.affinities(), weapons = M.describe.weapons(), empty_hands = M.describe.empty_hands(), config_hints = M.describe.config_hints(), item_sets = M.describe.sets(), jewel_radii = M.describe.jewel_radii(), timeless = M.describe.timeless(),
 		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = setCount(),
@@ -1372,7 +1392,7 @@ local function suggestFor(a)
 				if worth <= baseWorth * 1.0005 then return end
 				local p, both = pick(out), bothWays(calc, gem, num(out.CombinedDPS or 0))
 				p.Targets = num(reached(out))
-				rows[#rows + 1] = { name = gd.name, dps = p.CombinedDPS, ehp = p.TotalEHP, mana = num((out.ManaCost or 0) - (o.ManaCost or 0)), color = ge.color, lineage = ge.isLineage or nil, worse = broken(p, base), text = about(ge),
+				rows[#rows + 1] = { name = gd.name, dps = p.CombinedDPS, ehp = p.TotalEHP, mana = num((out.ManaCost or 0) - (o.ManaCost or 0)), color = ge.color, lineage = ge.isLineage or nil, worse = broken(p, base), runs_out = M.describe.runs_out(p, base), text = about(ge),
 					value = num((worth / baseWorth - 1) * 100), expected = num(dps), hits = hits, met = both.met, unmet = both.unmet, conditions = both.conditions, stats = p, warnings = firstHitOnly(allWarnings(gem, g, at0), usedUp(gem), hits), weapon_sets = lacksMore(lacking(calc), lacks) }
 			end)
 		end
@@ -1554,7 +1574,7 @@ function M.gem_upgrades(a)
 				g.gemList[k] = gem
 				if not fine then return end
 				local p = pick(out)
-				rows[#rows + 1] = { index = k, name = gemName(gem), what = what, from = gem[what] or 0, to = to, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, stats = p, worse = broken(p, base) }
+				rows[#rows + 1] = { index = k, name = gemName(gem), what = what, from = gem[what] or 0, to = to, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, stats = p, worse = broken(p, base), runs_out = M.describe.runs_out(p, base) }
 			end
 			if gem.enabled ~= false and ge.levels then
 				if #ge.levels > 1 and (gem.level or 1) < #ge.levels then row("level", (gem.level or 1) + 1) end
@@ -1796,7 +1816,7 @@ function M.try_item(a)
 	local calc, rows, had = build.calcsTab:GetMiscCalculator(), array({}), describeAffinities()
 	for _, s in ipairs(fits(item, a.slot)) do
 		local old, after = build.itemsTab.items[s.selItemId or 0], pick(calc({ repSlotName = s.slotName, repItem = item }))
-		rows[#rows + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, replaces = old and clean(old.title or old.name) or nil, after = after, worse = broken(after, base), affinity_lost = affinityLost(had, #had > 0 and describeAffinities({ slot = s.slotName, item = item }) or had), rage_lost = M.describe.rage_lost(s.slotName, item) }
+		rows[#rows + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, replaces = old and clean(old.title or old.name) or nil, after = after, worse = broken(after, base), runs_out = M.describe.runs_out(after, base), affinity_lost = affinityLost(had, #had > 0 and describeAffinities({ slot = s.slotName, item = item }) or had), rage_lost = M.describe.rage_lost(s.slotName, item) }
 	end
 	local names, measured = {}, {}
 	for i, r in ipairs(rows) do names[i], measured[r.slot] = r.slot, r.after end
@@ -1948,7 +1968,7 @@ function M.uniques(a)
 		local fine, out = pcall(calc, { repSlotName = slot.slotName, repItem = u })
 		if not fine then return end
 		local p = pick(out)
-		rows[#rows + 1] = { unique = key, text = text, name = clean(u.title or u.name), base = u.baseName, type = u.type, level = u.requirements and u.requirements.level or 0, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base), grants = grants, already = grants and worn[id:lower()] or nil }
+		rows[#rows + 1] = { unique = key, text = text, name = clean(u.title or u.name), base = u.baseName, type = u.type, level = u.requirements and u.requirements.level or 0, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base), runs_out = M.describe.runs_out(p, base), grants = grants, already = grants and worn[id:lower()] or nil }
 	end
 	for key, u in pairs(uniqueList()) do if not u.unreleased then row(key, u) end end
 	-- A plain charm is worth as much here as a unique one
@@ -2203,7 +2223,8 @@ function M.item_options(a)
 		local ok, p = pcall(measure, it)
 		if not ok then return end
 		local r = more or {}
-		r.name, r.text, r.dps, r.ehp, r.worse = name, text, p.CombinedDPS or 0, p.TotalEHP or 0, broken(p, pick(build.calcsTab.mainOutput))
+		local base = pick(build.calcsTab.mainOutput)
+		r.name, r.text, r.dps, r.ehp, r.worse, r.runs_out = name, text, p.CombinedDPS or 0, p.TotalEHP or 0, broken(p, base), M.describe.runs_out(p, base)
 		rows[#rows + 1] = r
 	end
 	if kind == "rune" then
@@ -2826,6 +2847,41 @@ do
 end
 for k, v in pairs({ groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig,
 	conditions = conditionsOf, config_hints = configHints, needs_config = needsConfig }) do M.describe[k] = v end
+-- Whether the build can keep going, what it lacks to use what it wears, the hit that kills it first, and PoB's own warnings
+function M.describe.upkeep()
+	local o, lacks, weakest = build.calcsTab.mainOutput, array({})
+	for _, k in ipairs({ "Str", "Dex", "Int" }) do
+		local have, need, by = num(o[k]) or 0, num(o["Req" .. k]) or 0, o["Req" .. k .. "Item"] or {}
+		if need > have then
+			lacks[#lacks + 1] = { attribute = k, have = have, need = need, by = by.source == "Item" and by.sourceItem and clean(by.sourceItem.name) or by.source == "Gem" and by.sourceGem and clean(by.sourceGem.nameSpec) or by.source }
+		end
+	end
+	for _, k in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+		local hit = num(o[k .. "MaximumHitTaken"])
+		if hit and (not weakest or hit < weakest.amount) then weakest = { type = k, amount = hit } end
+	end
+	local warnings = array({})
+	for i, line in ipairs(build.controls.warnings.lines or {}) do warnings[i] = clean(line) end
+	return { pools = poolsOf(o), lacks = lacks, weakest_hit = weakest, warnings = warnings }
+end
+-- The pools that would be empty within a minute, and sooner than before
+function M.describe.runs_out(after, before)
+	local list = array({})
+	for _, pool in ipairs({ "Mana", "Life", "EnergyShield" }) do
+		local a, b = after[pool .. "Lasts"], before[pool .. "Lasts"]
+		if a and a < 60 and (not b or a < b * 0.95) then list[#list + 1] = { pool = pool, before = b, after = a } end
+	end
+	return #list > 0 and list or nil
+end
+-- The whole panel at the left of PoB, as it shows it: label and value, a title without a value
+function M.numbers()
+	need()
+	local rows = array({})
+	for _, l in ipairs(build.controls.statBox.list) do
+		if l[1] then rows[#rows + 1] = { label = clean(l[1]):gsub(":%s*$", ""), value = l[2] and clean(l[2]) or nil } end
+	end
+	return { rows = rows, skill = label(build.mainSocketGroup) }
+end
 
 -- ---------- Pale Sovereign's Demand: every affinity with the gear worn, and what to change for the next bonus of one
 do
@@ -3816,7 +3872,13 @@ end
 function M.version() return { pob = launch.versionNumber } end
 
 function Studio_call(fn, args)
-	local ok, res = xpcall(function() return (M[fn] or fail("Unknown function " .. tostring(fn)))(json.decode(args) or {}) end, function(e)
+	local ok, res = xpcall(function()
+		local r = (M[fn] or fail("Unknown function " .. tostring(fn)))(json.decode(args) or {})
+		-- Whatever compares two builds says which pool would run dry
+		local after = type(r) == "table" and type(r.before) == "table" and (type(r.after) == "table" and r.after or type(r.stats) == "table" and r.stats)
+		if after then r.runs_out = M.describe.runs_out(after, r.before) end
+		return r
+	end, function(e)
 		return type(e) == "string" and e:match("^[%w_/\\. ]+%.lua:%d+") and debug.traceback(e) or tostring(e)
 	end)
 	return json.encode(ok and { ok = true, result = res } or { ok = false, error = tostring(res) })

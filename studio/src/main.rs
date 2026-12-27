@@ -62,7 +62,7 @@ impl App {
         }
         let _turn = self.turn.lock().await;
         match name {
-            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "affinity" | "time_lost" | "timeless" | "try_timeless" | "spectrum" | "uniques" | "item_tip" | "edit_item" | "item_options" | "item_bases" | "try_convert_tree" | "summary" | "compare" | "try_gem" | "gem_upgrades" => self.engine.call(name, args).await,
+            "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "affinity" | "time_lost" | "timeless" | "try_timeless" | "spectrum" | "uniques" | "item_tip" | "edit_item" | "item_options" | "item_bases" | "try_convert_tree" | "numbers" | "summary" | "compare" | "try_gem" | "gem_upgrades" => self.engine.call(name, args).await,
             "config" if args.get("set").is_none() => self.engine.call(name, args).await,
             "plan" => {
                 let plan = self.engine.call(name, args).await?;

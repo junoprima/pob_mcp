@@ -681,3 +681,42 @@ Studio ไม่เห็นรหัสผ่านหรือการล็�
 ชื่อใหม่	New name
 หาโฟลเดอร์บิลด์ของ PoB ในเครื่องนี้ไม่เจอ	The build folder of PoB was not found on this computer
 PoB ยังไม่มีบิลด์ที่เซฟไว้	PoB has no saved builds yet
+ตัวเลขทั้งหมดของ PoB	Every number of PoB
+เลือด	Life
+จะหมดใน 	 runs out in 
+ วินาที 	 seconds 
+ วินาที	 seconds
+(เดิมไม่หมด)	(did not before)
+(เดิม 	(was 
+ถ้าใช้ไม่หยุด 	In steady use: 
+ ยังมีแต้มให้ลงอีก 	 has points left: 
+ ไม่พอให้กด 	 is not enough to use 
+ แม้แต่ครั้งเดียว	 even once
+ ถูกจองจนไม่เหลือ	 is all reserved
+เปิด Charm ไว้ 	Charms worn: 
+ อัน แต่มีช่อง 	, slots: 
+ ช่อง	 in all
+ใส่ Jewel 	More of the jewel 
+ เกินจำนวนที่เกมให้	 than the game allows
+/วิ	/s
+สกิลใช้ 	Skill uses 
+ฟื้น 	Regains 
+ไหลออก 	Drains 
+ดูด 	Leech 
+หมดใน 	Empty in 
+ · จากเต็มกดได้ 	 · uses from full: 
+ ครั้ง	 times
+พอ ถ้าตีโดน	Enough while hitting
+ · หยุดตี หมดใน 	 · without hitting, empty in 
+พอ	Enough
+ขาด 	Short by 
+มี 	Has 
+ ต้องใช้ 	, needs 
+ฮิตเดียวที่รับไหว	Largest hit survived
+น้อยสุดคือ 	Weakest to 
+ ตอนเลือดเต็ม แรงกว่านี้ตายทันที	: a harder hit from full kills at once
+คิดจากการใช้สกิลหลักไม่หยุด ไม่รวมขวด การฆ่า และ Energy Shield ที่ชาร์จเอง	Steady use of the main skill, without flasks, kills or energy shield recharge
+ใช้ไหวไหม	Can it keep going?
+ อย่าง	 thing(s)
+ไหว	Yes
+ที่เพิ่งเปลี่ยนไป ทำให้	The last change: 
