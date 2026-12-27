@@ -32,11 +32,11 @@
     <button id="go" class="main">หาแผน</button>
   </section>
   <section id="plan" role="tabpanel" aria-labelledby="tabTree" data-tab="tree" hidden></section>
-  <section id="gems" role="tabpanel" aria-labelledby="tabGems" data-tab="gems"><div id="groups"></div>
+  <section id="gems" role="tabpanel" aria-labelledby="tabGems" data-tab="gems"><div id="gemConflicts" role="status"></div><div id="groups"></div>
     <form id="newSkill" class="pair"><input id="skillName" list="skills" placeholder="เพิ่มสกิล เช่น Spark" aria-label="ชื่อสกิลที่จะเพิ่ม"><button>เพิ่ม</button></form><datalist id="skills"></datalist></section>
   <section id="items" role="tabpanel" aria-labelledby="tabItems" data-tab="items">
     <div id="itemSets" role="group" aria-label="เซ็ตของ"></div>
-    <div id="doll"></div><div id="bits"></div><div id="arms" role="group" aria-label="อาวุธทุกเซ็ต"></div><p id="charmNote" hidden></p><p id="emptyNote" hidden>โค้ดบิลด์นี้ไม่มีขวดและ Charm มาด้วย ช่องจึงว่าง กดที่ช่องเพื่อเลือกหรือสร้างเองได้</p><p id="wsNote" hidden></p>
+    <div id="doll"></div><div id="bits"></div><div id="arms" role="group" aria-label="อาวุธทุกเซ็ต"></div><div id="handNote" role="status"></div><div id="affinity"></div><p id="charmNote" hidden></p><div id="emptyNote" hidden><p>บิลด์นี้ไม่ได้ใส่ขวดและ Charm กดที่ช่องเพื่อเลือกเอง หรือดึงจากบิลด์ที่เซฟไว้ ถ้าในเกมใส่อยู่ ลองคัดลอกโค้ดมาวางใหม่</p><form id="fromSaved" class="pair wide" hidden><select id="savedFrom" aria-label="บิลด์ที่จะดึงขวดและ Charm มา"></select><button>ดึงมาใส่</button></form></div><p id="wsNote" hidden></p>
     <h2>ลองไอเทมก่อนใส่</h2><textarea id="itemText" aria-label="ข้อความไอเทม" placeholder="ในเกมภาษาอังกฤษ ชี้ไอเทมแล้วกด Ctrl+C นำมาวางตรงนี้"></textarea><div id="itemResult"></div></section>
 </aside>
 
@@ -45,7 +45,7 @@
 
 <dialog id="open"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form>
   <h2>เปิดบิลด์ของคุณ</h2><p>ใน Path of Building ไปที่ Import/Export Build กด Generate แล้ว Copy นำมาวางตรงนี้</p>
-  <textarea id="code" aria-label="โค้ด PoB" placeholder="วางโค้ด PoB"></textarea><button id="load" class="main">เปิดโค้ดนี้</button>
+  <textarea id="code" aria-label="โค้ด PoB" placeholder="วางโค้ด PoB"></textarea><p id="codeNote" role="status" hidden></p><button id="load" class="main">เปิดโค้ดนี้</button>
   <div id="savedBox" hidden><h3>บิลด์ที่เซฟไว้</h3><div id="saved"></div></div>
   <div class="line fresh"><h3 id="classTitle">หรือเริ่มจากบิลด์เปล่า</h3><label>เลเวล <input id="level" type="number" min="1" max="100" value="90"></label></div><div id="classes"></div>
 </dialog>

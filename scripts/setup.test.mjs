@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { stage } from "./make-release.mjs";
+import * as maker from "./make-release.mjs";
+const { stage } = maker;
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio setup ไทย "));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -49,6 +50,12 @@ test("the release holds what a player needs and nothing about the computer it wa
   }
 });
 
+test("making a release never clears a folder in dist/, where a player may run the studio with builds in it", () => {
+  const { dir, zip } = maker.place("PoE2-Studio-9.9.9-windows-x64");
+  assert.ok(!path.relative("dist", dir).split(path.sep)[0].startsWith("PoE2"), dir);
+  assert.equal(path.dirname(zip), path.resolve("dist"));
+  assert.doesNotMatch(fs.readFileSync("scripts/make-release.mjs", "utf8"), /path\.join\(dist, name\)/);
+});
 test("setup copies PoB, points every agent at this folder and can run again", () => {
   const dir = release("โฟลเดอร์ (one) & two's"), root = dir.replaceAll("\\", "/");
   const first = setup(dir, ["-Pob", poe2]);

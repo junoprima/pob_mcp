@@ -59,6 +59,8 @@ setx POB_SOURCE $env:POB_SOURCE
 
 Press **เปิดบิลด์** (Open build) and paste a code from PoB (Import/Export Build → Generate → Copy), or choose a class to start with an empty build.
 
+Only a poe.ninja link? Open it in your browser, press Copy at its Path of Building code and paste the code (that site does not let other programs read builds from a link). If a build has no flasks or charms on, **ดึงมาใส่** (Bring them in) in the **ของ** (Items) tab takes them from a build you saved.
+
 <img src="docs/open.jpg" width="560" alt="The open build window">
 
 ### 2. Change passives

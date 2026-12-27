@@ -93,6 +93,13 @@ impl App {
                 let xml = self.store.read(name)?;
                 self.change("load", json!({"xml": xml, "name": name})).await
             }
+            "copy_flasks" => {
+                let mut from = args;
+                if let Some(name) = from["name"].as_str() {
+                    from = json!({"xml": self.store.read(name)?});
+                }
+                self.change(name, from).await
+            }
             "save" => {
                 let xml = self.engine.call("export", Value::Null).await?;
                 let name = self.store.save(args["name"].as_str().unwrap_or("build"), xml["xml"].as_str().unwrap_or(""))?;
@@ -172,7 +179,15 @@ async fn art_file(State(app): Shared, UrlPath((tree, file, layer, mip)): UrlPath
 }
 
 async fn item_picture(State(app): Shared, UrlPath(name): UrlPath<String>) -> Response {
-    match app.pictures.get(&name).await {
+    picture(app.pictures.get(&name).await)
+}
+
+async fn gem_picture(State(app): Shared, UrlPath(name): UrlPath<String>) -> Response {
+    picture(app.pictures.gem(&name).await)
+}
+
+fn picture(found: Option<Vec<u8>>) -> Response {
+    match found {
         Some(webp) => ([(header::CONTENT_TYPE, "image/webp"), (header::CACHE_CONTROL, "max-age=604800")], webp).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
@@ -295,6 +310,7 @@ async fn run() -> Result<(), String> {
         .route("/art/{tree}", get(art_index))
         .route("/art/{tree}/{file}/{layer}/{mip}", get(art_file))
         .route("/item/{name}", get(item_picture))
+        .route("/gem/{name}", get(gem_picture))
         .route("/report/{name}", get(report))
         .route("/api/view", get(view))
         .route("/api/{name}", post(api))

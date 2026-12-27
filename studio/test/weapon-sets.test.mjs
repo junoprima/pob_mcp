@@ -90,3 +90,27 @@ test("attributes: a taken passive can be given another attribute", async () => {
   assert.equal((await s.tool("studio_undo")).attributes[id], st.attributes[id]);
   await assert.rejects(s.tool("studio_attribute", { nodes: [GIANTS_BLOOD], attribute: "str" }), /not an attribute/);
 });
+
+// Master at Arms: each weapon set holds one Weapon Mastery, chosen on the passive
+const RUIN = 32805, DETERMINATION = 46444, PINPOINT = 49122;
+const masteries = (st) => Object.fromEntries([RUIN, DETERMINATION, PINPOINT].map((id) => [id, st.weapon_sets[id]]).filter(([, v]) => v));
+test("Weapon Mastery: the tree says which passives need a weapon set chosen", async () => {
+  const nodes = (await s.api("tree")).nodes;
+  assert.equal(nodes.filter((n) => n.set_only).length, 7); assert.ok(nodes.find((n) => n.id === PINPOINT).set_only);
+});
+test("Weapon Mastery: taken for a free set, and in place of the one a set has", async () => {
+  const st = await s.tool("studio_state"); assert.deepEqual(masteries(st), { [RUIN]: 3, [DETERMINATION]: 1 });
+  assert.deepEqual(masteries(await s.tool("studio_change", { add: [PINPOINT], weapon_set: 2 })), { [RUIN]: 3, [DETERMINATION]: 1, [PINPOINT]: 2 });
+  await s.tool("studio_undo");
+  const r = await s.tool("studio_change", { add: [PINPOINT], weapon_set: 1 });
+  assert.deepEqual(masteries(r), { [RUIN]: 3, [PINPOINT]: 1 }); assert.deepEqual(r.removed, [DETERMINATION]);
+  await assert.rejects(s.tool("studio_change", { add: [DETERMINATION] }), /weapon set/);
+});
+test("Weapon Mastery: moved to another set, with an undo step", async () => {
+  const was = await s.tool("studio_state"), go = { remove: [RUIN], add: [RUIN], weapon_set: 2 };
+  const t = await s.tool("studio_try", go); assert.deepEqual(t.moved, [RUIN]);
+  const r = await s.tool("studio_change", go);
+  assert.deepEqual(masteries(r), { [RUIN]: 2, [DETERMINATION]: 1 }); assert.deepEqual(r.moved, [RUIN]);
+  assert.equal(r.undo, was.undo + 1); near(r.stats.CombinedDPS, t.after.CombinedDPS);
+  assert.deepEqual(masteries(await s.tool("studio_undo")), { [RUIN]: 3, [DETERMINATION]: 1 });
+});

@@ -16,6 +16,9 @@ function swap(text, pairs) {
   return text;
 }
 
+/** The folder is put together away from dist/: a player may run the studio from there, with builds of their own in it. */
+export const place = (name) => ({ dir: path.join(repo, "studio/target/package", name), zip: path.join(repo, "dist", `${name}.zip`) });
+
 /** Everything of the release but studio.exe. `modules` false leaves out node_modules, for the tests. */
 export function stage(dir, { modules = true } = {}) {
   const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
@@ -53,14 +56,15 @@ function release() {
   execFileSync("cargo", ["build", "--release", "--locked", "--target", target, "--manifest-path", "studio/Cargo.toml"], { cwd: repo, stdio: "inherit", env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") } });
   execFileSync("cmd.exe", ["/d", "/c", "npm ls --omit=dev --all"], { cwd: repo, stdio: "ignore" }); // node_modules must match the lock file
 
-  const name = `PoE2-Studio-${version}-windows-x64`, dist = path.join(repo, "dist"), dir = path.join(dist, name);
+  const name = `PoE2-Studio-${version}-windows-x64`, { dir, zip } = place(name);
   fs.rmSync(dir, { recursive: true, force: true });
   stage(dir);
   fs.copyFileSync(path.join(repo, "studio/target", target, "release/studio.exe"), path.join(dir, "studio.exe"));
   fs.writeFileSync(path.join(dir, "THIRD-PARTY.txt"), notices(target));
-  fs.rmSync(`${dir}.zip`, { force: true });
-  execFileSync(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-a", "-c", "-f", `${name}.zip`, name], { cwd: dist, stdio: "inherit" });
-  console.log(`dist/${name}.zip  ${(fs.statSync(`${dir}.zip`).size / 1e6).toFixed(1)} MB`);
+  fs.mkdirSync(path.dirname(zip), { recursive: true });
+  fs.rmSync(zip, { force: true });
+  execFileSync(path.join(process.env.SystemRoot, "System32", "tar.exe"), ["-a", "-c", "-f", zip, name], { cwd: path.dirname(dir), stdio: "inherit" });
+  console.log(`dist/${name}.zip  ${(fs.statSync(zip).size / 1e6).toFixed(1)} MB`);
 }
 
 if (process.argv[1] === import.meta.filename) release();
