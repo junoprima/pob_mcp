@@ -26,8 +26,73 @@ do
 end
 local function clean(s) return (tostring(s or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")) end
 local function array(t) return setmetatable(t, { __jsontype = "array" }) end
+-- PoB keeps what a radius jewel gives between calculations, and gives the first passive in its circle the lines of the jewel
+-- that was there before: a jewel tried in a socket then has other numbers than the same jewel worn. So it is forgotten then
+local function freshRadius(calcs)
+	if calcs.studioRadius then return end
+	calcs.studioRadius = true
+	local first, last = calcs.initEnv, nil
+	function calcs.initEnv(b, mode, override, ...)
+		-- Which jewels this calculation has. Making the lines again costs time, so only when they are others
+		local now = {}
+		for id, item in pairs(b.spec.jewels) do if item ~= 0 then now[#now + 1] = id .. "=" .. item end end
+		table.sort(now)
+		if override and override.repSlotName and override.repSlotName:find("^Jewel %d") then now[#now + 1] = override.repSlotName .. ":" .. (override.repItem and override.repItem.raw or "") end
+		local key = table.concat(now, "|")
+		if key ~= last then
+			for _, c in pairs(GlobalCache.cachedData or {}) do if type(c) == "table" then c.radiusJewelData = nil end end
+			last = key
+		end
+		return first(b, mode, override, ...)
+	end
+end
+-- What the notables in the circle of a Timeless jewel became. The number on the jewel does not tell (the game asks its server),
+-- so PoB leaves them as they were; the player names them. Kept in the saved tree, where PoB itself passes over it
+local function conqueror(item) local c = item and item.jewelData and item.jewelData.conqueredBy return c and c.conqueror and c end
+local function seenKey(c) return c.conqueror.type .. ":" .. c.conqueror.id .. ":" .. c.id end
+local function seenIn(spec, socket)
+	local c, seen = conqueror(build.itemsTab.items[spec.jewels[socket] or 0]), (spec.studioSeen or {})[socket]
+	return c and seen and seen.jewel == seenKey(c) and seen.nodes or nil
+end
+do
+	local class = common.classes.PassiveSpec
+	local depends, save, load = class.BuildAllDependsAndPaths, class.Save, class.Load
+	function class:BuildAllDependsAndPaths(...)
+		local out = depends(self, ...)
+		local by
+		for socket in pairs(self.studioSeen or {}) do
+			for id, became in pairs(self.allocNodes[socket] and seenIn(self, socket) or {}) do
+				if not by then by = {}; for _, l in ipairs(self.tree.legion.nodes) do by[l.id] = l end end
+				local n = self.nodes[id]
+				if n and n.conqueredBy and n.type == "Notable" and by[became] then self:ReplaceNode(n, by[became]) end
+			end
+		end
+		return out
+	end
+	function class:Save(xml, ...)
+		local out = save(self, xml, ...)
+		for socket, seen in pairs(self.studioSeen or {}) do
+			local list = {}
+			for id, became in pairs(seen.nodes) do list[#list + 1] = id .. "=" .. became end
+			table.sort(list)
+			if #list > 0 then xml[#xml + 1] = { elem = "StudioTimeless", attrib = { socket = tostring(socket), jewel = seen.jewel, nodes = table.concat(list, ",") } } end
+		end
+		return out
+	end
+	function class:Load(xml, ...)
+		self.studioSeen = {}
+		for _, e in ipairs(xml) do
+			if type(e) == "table" and e.elem == "StudioTimeless" and tonumber(e.attrib.socket) then
+				local nodes = {}
+				for id, became in (e.attrib.nodes or ""):gmatch("(%d+)=([%w_]+)") do nodes[tonumber(id)] = became end
+				self.studioSeen[tonumber(e.attrib.socket)] = { jewel = e.attrib.jewel, nodes = nodes }
+			end
+		end
+		return load(self, xml, ...)
+	end
+end
 local function recalc() build.buildFlag = true; runCallback("OnFrame") end
-local function need() if not name then fail("No build is open. Load or create one first.") end end
+local function need() if not name then fail("No build is open. Load or create one first.") end freshRadius(build.calcsTab.calcs) end
 local function pick(out)
 	local t = {}
 	for _, k in ipairs(STATS) do t[k] = num(out[k]) or (type(out.MainHand) == "table" and num(out.MainHand[k])) or nil end
@@ -113,7 +178,7 @@ local function pickLine(list, line)
 end
 -- A mod of one line first. One of several lines only when the item has them all, or a plain resistance would take the tags
 -- of "Fire and Chaos". Then what can roll on this item, then what fits the numbers.
-local function tagsFromMods(item, line, has)
+local function modOf(item, line, has)
 	local pools, key, best = {}, shape(line), nil
 	if item.affixes then pools[1] = item.affixes end
 	for _, k in ipairs({ item.type == "Jewel" and "Jewel" or "Item", "Desecrated", "Corruption", "Bloodmarked", "Exclusive" }) do
@@ -128,11 +193,11 @@ local function tagsFromMods(item, line, has)
 				local rank = { #c.mod == 1 and 0 or 1, (at == 1 and item.affixes and ok and weight > 0) and 0 or at, inRange(c.line, line) and 0 or 1 }
 				local better = not best
 				for i = 1, best and 3 or 0 do if rank[i] ~= best.rank[i] then better = rank[i] < best.rank[i]; break end if i == 3 then better = c.id < best.id end end
-				if better then best = { rank = rank, id = c.id, tags = c.mod.modTags or {} } end
+				if better then best = { rank = rank, id = c.id, mod = c.mod } end
 			end
 		end
 	end
-	return best and best.tags
+	return best and best.mod
 end
 -- Gives the lines of an item the tags they lack. Returns the lines nothing is known of, and whether something changed
 local function fillTags(item)
@@ -151,7 +216,7 @@ local function fillTags(item)
 						i = i + 1
 					end
 				end
-				tags = tags or tagsFromMods(item, l.line, has)
+				if not tags then local mod = modOf(item, l.line, has); tags = mod and (mod.modTags or {}) end
 				if not tags then if item:CheckModLineVariant(l) then unknown[#unknown + 1] = clean(l.line) end
 				elseif #tags > 0 then l.modTags, changed = copyTable(tags), true end
 			end
@@ -370,7 +435,7 @@ function M.state()
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
 		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
 		points = points(), config = M.describe.config(), skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
-		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), gem_conflicts = M.describe.gem_conflicts(), affinities = M.describe.affinities(), weapons = M.describe.weapons(), empty_hands = M.describe.empty_hands(), config_hints = M.describe.config_hints(), item_sets = M.describe.sets(),
+		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), gem_conflicts = M.describe.gem_conflicts(), affinities = M.describe.affinities(), weapons = M.describe.weapons(), empty_hands = M.describe.empty_hands(), config_hints = M.describe.config_hints(), item_sets = M.describe.sets(), jewel_radii = M.describe.jewel_radii(), timeless = M.describe.timeless(),
 		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = setCount(),
 	}
 end
@@ -575,6 +640,8 @@ local function convert()
 	local used, asc = old:CountAllocNodes()
 	local r = { from = old.treeVersion, to = latestTreeVersion, before = pick(build.calcsTab.mainOutput), kept = 0, lost = array({}), lost_small = 0, changed = array({}) }
 	build.treeTab:ConvertToVersion(latestTreeVersion, false, false)
+	build.spec.studioSeen = old.studioSeen
+	build.spec:BuildAllDependsAndPaths()
 	recalc()
 	for id, o in pairs(was) do
 		local n = build.spec.allocNodes[id]
@@ -758,7 +825,7 @@ function M.plan(a)
 	end)
 	spec.allocMode = 0
 	local res = { before = base, points_left = 0, calculations = calcs, rounds = rounds, seconds = num(os.clock() - clock), attribute = a.attribute or "str", weapon_set = set, config = M.describe.config() }
-	res.only_sure, res.uncertain = a.only_sure or false, array({})
+	res.only_sure, res.uncertain, res.config_hints = a.only_sure or false, array({}), M.describe.config_hints(true)
 	local out = {}
 	for id in pairs(skipped) do out[#out + 1] = id end
 	local function big(id) return spec.nodes[id].type ~= "Normal" end
@@ -1717,14 +1784,14 @@ function M.try_item(a)
 	local calc, rows, had = build.calcsTab:GetMiscCalculator(), array({}), describeAffinities()
 	for _, s in ipairs(fits(item, a.slot)) do
 		local old, after = build.itemsTab.items[s.selItemId or 0], pick(calc({ repSlotName = s.slotName, repItem = item }))
-		rows[#rows + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, replaces = old and clean(old.title or old.name) or nil, after = after, worse = broken(after, base), affinity_lost = affinityLost(had, #had > 0 and describeAffinities({ slot = s.slotName, item = item }) or had) }
+		rows[#rows + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, replaces = old and clean(old.title or old.name) or nil, after = after, worse = broken(after, base), affinity_lost = affinityLost(had, #had > 0 and describeAffinities({ slot = s.slotName, item = item }) or had), rage_lost = M.describe.rage_lost(s.slotName, item) }
 	end
 	local names, measured = {}, {}
 	for i, r in ipairs(rows) do names[i], measured[r.slot] = r.slot, r.after end
 	local needs = M.describe.needs_config(item, names, measured)
 	for _, r in ipairs(rows) do r.needs_config = needs[r.slot] end
 	table.sort(rows, function(x, y) if x.after.CombinedDPS ~= y.after.CombinedDPS then return (x.after.CombinedDPS or 0) > (y.after.CombinedDPS or 0) end return (x.after.TotalEHP or 0) > (y.after.TotalEHP or 0) end)
-	return { name = clean(item.title or item.name), base = item.baseName, rarity = item.rarity, lines = itemLines(item), untagged_lines = array(unknown), before = base, slots = rows }
+	return { name = clean(item.title or item.name), base = item.baseName, rarity = item.rarity, lines = itemLines(item), untagged_lines = array(unknown), before = base, slots = rows, timeless = conqueror(item) and true or nil }
 end
 function M.equip_item(a)
 	need()
@@ -2104,6 +2171,18 @@ function M.edit_item(a)
 	return res
 end
 
+-- Of each kind of mod that can come on this item, the best tier this character's level can wear. fine: which to look at
+local function bestTiers(item, tags, fine)
+	local found = {}
+	for id, mod in pairs(item.affixes) do
+		if fine(mod) and item:GetModSpawnWeight(mod, tags) > 0 then
+			local key = mod.type .. ":" .. tostring(mod.group) .. ":" .. table.concat(mod.statOrder or {}, ",")
+			local wear, old = math.floor(mod.level * 0.8) <= build.characterLevel, found[key]
+			if not old or (wear and not old.wear) or (wear == old.wear and (wear and mod.level > old.mod.level or not wear and mod.level < old.mod.level)) or (wear == old.wear and mod.level == old.mod.level and id > old.id) then found[key] = { id = id, mod = mod, wear = wear } end
+		end
+	end
+	return found
+end
 -- What could go in one place of a draft (a prefix, suffix, socket or corruption), by what it does to the build
 function M.item_options(a)
 	need()
@@ -2158,16 +2237,12 @@ function M.item_options(a)
 			end
 		end
 		-- One row for each kind of mod, tried with the best tier this character's level can wear, at a middle roll
-		local found, there = {}, {}
+		local there = {}
 		local function shape(line) return (clean(line):gsub("%(%-?[%d%.]+%-%-?[%d%.]+%)", "#"):gsub("%d[%d%.]*", "#")) end
 		if kind == "mod" then for _, l in ipairs(item.explicitModLines) do there[shape(l.line)] = true end end
-		for id, mod in pairs(item.affixes) do
-			if (kind == "mod" and (mod.type == "Prefix" or mod.type == "Suffix") or mod.type:lower() == kind) and not groups[mod.group] and not (#mod == 1 and there[shape(mod[1])]) and item:GetModSpawnWeight(mod, tags) > 0 then
-				local key = mod.type .. ":" .. tostring(mod.group) .. ":" .. table.concat(mod.statOrder or {}, ",")
-				local wear, old = math.floor(mod.level * 0.8) <= build.characterLevel, found[key]
-				if not old or (wear and not old.wear) or (wear == old.wear and (wear and mod.level > old.mod.level or not wear and mod.level < old.mod.level)) or (wear == old.wear and mod.level == old.mod.level and id > old.id) then found[key] = { id = id, mod = mod, wear = wear } end
-			end
-		end
+		local found = bestTiers(item, tags, function(mod)
+			return (kind == "mod" and (mod.type == "Prefix" or mod.type == "Suffix") or mod.type:lower() == kind) and not groups[mod.group] and not (#mod == 1 and there[shape(mod[1])])
+		end)
 		for _, f in pairs(found) do
 			local it = copyOf(item)
 			if kind == "mod" then
@@ -2651,19 +2726,55 @@ do
 		if not ok then error(r, 0) end
 		return r
 	end
-	-- Options left off that this build can bring about. Fully Broken Armour is the one that moves the numbers most
+	-- Who brings Rage, not who raises its maximum
+	local function rages(t) return t:find("%f[%a]gains? %d+ rage%f[%A]") or t:find("%f[%a]grants? %d+ rage%f[%A]") or t:find("regenerates? [%d%.]+ rage%f[%A]") end
+	-- Options left off, or too low, that this build can bring about
 	function configHints(measure)
-		local out, id, set = array({}), "conditionEnemyArmourBroken", build.configTab.input
-		if options()[id] and not set[id] and (tonumber(set.multiplierArmourBreak) or 0) == 0 then
+		local out, set, now = array({}), build.configTab.input, build.calcsTab.mainOutput or {}
+		local function add(id, kind, ways, value)
+			local h = option(options()[id])
+			h.kind, h.ways = kind, ways
+			if measure then h.before, h.after = pick(now), with(id, value, function(calc) return pick(calc({})) end) end
+			out[#out + 1] = h
+			return h
+		end
+		if options().conditionEnemyArmourBroken and not set.conditionEnemyArmourBroken and (tonumber(set.multiplierArmourBreak) or 0) == 0 then
 			local ways = who(breaks)
+			if #ways > 0 then add("conditionEnemyArmourBroken", "armour_broken", ways, true).used_up_by = who(function(t) return t:find("consumes? [%a ]-broken armour") end) end
+		end
+		-- At the maximum exactly the numbers are right, but whatever raises the maximum still seems to give nothing
+		local rage, most = tonumber(set.multiplierRage) or 0, tonumber(now.MaximumRage) or 0
+		if options().multiplierRage and most > 0 and rage <= most then
+			local ways = who(rages)
 			if #ways > 0 then
-				local h = option(options()[id])
-				h.kind, h.ways, h.used_up_by = "armour_broken", ways, who(function(t) return t:find("consumes? [%a ]-broken armour") end)
-				if measure then h.before, h.after = pick(build.calcsTab.mainOutput), with(id, true, function(calc) return pick(calc({})) end) end
-				out[1] = h
+				local suggest = math.max(200, math.ceil(most / 100) * 100 + 100)
+				local h = add("multiplierRage", "rage_below_max", ways, suggest)
+				h.value, h.max, h.suggest = rage, most, suggest
+			end
+		end
+		-- "while Leeching Life" waits for an option of its own, which sets Leeching too
+		local db = build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB
+		for _, l in ipairs({ { "Life", "conditionLeechingLife" }, { "Mana", "conditionLeechingMana" }, { "EnergyShield", "conditionLeechingEnergyShield" } }) do
+			local v = options()[l[2]]
+			local rate = math.max(tonumber(now[l[1] .. "LeechRateTotal"]) or 0, tonumber(now[l[1] .. "LeechAmountTotal"]) or 0, tonumber(now[l[1] .. "LeechRate"]) or 0)
+			if v and not set[l[2]] and rate > 0 and not db:Flag(nil, "Condition:Leeching" .. l[1]) and (matters(v) or matters(options().conditionLeeching) and not db:Flag(nil, "Condition:Leeching")) then
+				add(l[2], "leeching", who(function(t) return t:find("%f[%a]leech%f[%A]") or t:find("%f[%a]leeche?s?%f[%A]") and not t:find("increased") end), true)
+				break
 			end
 		end
 		return out
+	end
+	-- What taking the item out of a slot costs in Rage. PoB takes Rage from the config, so no number shows it
+	function M.describe_rage(slotName, item)
+		local s = slotCalled(slotName)
+		local old = s and build.itemsTab.items[s.selItemId or 0]
+		if not old then return end
+		local function lines(it) local out = array({}); for _, l in ipairs(it and itemLines(it) or {}) do if rages(clean(l):lower()) then out[#out + 1] = clean(l) end end return out end
+		local had = lines(old)
+		if #had == 0 or #lines(item) > 0 then return end
+		local name, others = clean(old.title or old.name), array({})
+		for _, from in ipairs(who(rages)) do if from ~= name then others[#others + 1] = from end end
+		return { item = name, lines = had, others = others }
 	end
 	local GRANTS = { { "onslaught", "buffOnslaught" }, { "arcane surge", "buffArcaneSurge" }, { "adrenaline", "buffAdrenaline" }, { "unholy might", "buffUnholyMight" }, { "phasing", "buffPhasing" }, { "consecrated ground", "conditionOnConsecratedGround" },
 		{ "power charge", "usePowerCharges" }, { "frenzy charge", "useFrenzyCharges" }, { "endurance charge", "useEnduranceCharges" } }
@@ -2707,10 +2818,1006 @@ do
 		for _, id in ipairs(seen) do measure(id, seen[id]) end
 		return out
 	end
-	M.describe = { option_for = optionFor }
+	M.describe = { option_for = optionFor, rage_lost = M.describe_rage }
+	M.describe_rage = nil
 end
 for k, v in pairs({ groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig,
 	conditions = conditionsOf, config_hints = configHints, needs_config = needsConfig }) do M.describe[k] = v end
+
+-- ---------- Pale Sovereign's Demand: every affinity with the gear worn, and what to change for the next bonus of one
+do
+	local TIERS = { "Lesser", "Moderate", "Greater" }
+	local function pale(names)
+		local lines = {}
+		for i, n in ipairs(names) do lines[i] = "Grants " .. n end
+		return (readItem({ text = "Rarity: UNIQUE\nPale Sovereign's Demand\nDiamond\nLimited to: 1\nImplicits: 0\n" .. table.concat(lines, "\n") }))
+	end
+	-- As PoB counts them: implicit and explicit lines, not runes or enchants
+	local function tagsOf(item)
+		local out = {}
+		for _, k in ipairs({ "implicitModLines", "explicitModLines" }) do
+			for _, l in ipairs(item[k] or {}) do if item:CheckModLineVariant(l) then for _, t in ipairs(l.modTags or {}) do out[t] = true end end end
+		end
+		return out
+	end
+	local function better(goal)
+		local by, second = goal == "ehp" and "ehp" or "dps", goal == "ehp" and "dps" or "ehp"
+		return function(x, y)
+			if x[by] ~= y[by] then return x[by] > y[by] end
+			if x[second] ~= y[second] then return x[second] > y[second] end
+			return x.name < y.name
+		end
+	end
+	-- What breaks nothing first
+	local function soundFirst(first)
+		return function(x, y)
+			if (#x.worse == 0) ~= (#y.worse == 0) then return #x.worse == 0 end
+			return first(x, y)
+		end
+	end
+	local function numbers(out) return { dps = out.CombinedDPS or 0, ehp = out.TotalEHP or 0 } end
+	-- The skills the player uses, and those chosen to rank by: DPS is then their geometric mean, so that a gain of 1% of one
+	-- counts as much as 1% of another. Defences are always those of the main skill
+	local ranked, shown
+	local function dpsWith(i, run)
+		local was = build.mainSocketGroup
+		build.mainSocketGroup = i
+		local ok, out = pcall(run, true)
+		build.mainSocketGroup = was
+		if not ok then error(out, 0) end
+		return num(out.CombinedDPS) or 0
+	end
+	-- run(skip): PoB's numbers of something tried; skip leaves out EHP
+	local function many(run)
+		local out, sum = pick(run()), 0
+		if not ranked then return out end
+		for _, i in ipairs(ranked) do sum = sum + math.log(math.max(i == build.mainSocketGroup and out.CombinedDPS or dpsWith(i, run), 1e-6)) end
+		out.CombinedDPS = math.exp(sum / #ranked)
+		return out
+	end
+	local function drawn() local _, out = build.calcsTab.calcs.getMiscCalculator(build); return out end
+	local function bySkill(run)
+		local out = array({})
+		for i, x in ipairs(shown) do out[i] = { group = x.group, skill = x.skill, dps = dpsWith(x.group, run) } end
+		return out
+	end
+	local function trying(calc, slot, item) return function(skip) return calc({ repSlotName = slot, repItem = item }, nil, nil, skip) end end
+	-- Starts a comparison: gives the skills with their DPS now, and the numbers to compare with
+	local function choose(a)
+		local main, chosen = build.mainSocketGroup, {}
+		ranked, shown = nil, array({})
+		for _, i in ipairs(a.skills or {}) do group(i); chosen[i] = true end
+		if not next(chosen) then chosen[main] = true end
+		for i, g in ipairs(build.skillsTab.socketGroupList) do
+			local supported = false
+			for _, gem in ipairs(g.gemList) do supported = supported or gem.enabled ~= false and (effect(gem) or {}).support end
+			if chosen[i] or i == main or g.enabled ~= false and supported and #(g.displaySkillList or {}) > 0 then
+				local dps = dpsWith(i, drawn)
+				build.mainSocketGroup = i
+				local set = build.skillsTab:GetSocketGroupWeaponSet()
+				build.mainSocketGroup = main
+				if chosen[i] and a.skills and dps <= 0 then fail((label(i) or "This skill") .. " does no damage in PoB, so nothing can be ranked by it") end
+				if dps > 0 or i == main then shown[#shown + 1] = { group = i, skill = label(i), weapon_set = set, dps = dps, ranked = chosen[i] or false } end
+			end
+		end
+		if a.skills and next(chosen) and not (chosen[main] and not next(chosen, next(chosen))) then
+			ranked = {}
+			for i in pairs(chosen) do ranked[#ranked + 1] = i end
+			table.sort(ranked)
+		end
+		return shown, ranked and many(drawn) or pick(build.calcsTab.mainOutput)
+	end
+	local function skillSet() return build.calcsTab.mainEnv.weaponSet end
+
+	-- All 97 in the socket, one at a time; then the best of each tier together, each changed for others while that helps
+	local function compare(slot, goal, dbs, base, detail, worn)
+		local calc, rows, first = build.calcsTab:GetMiscCalculator(), array({}), better(goal)
+		local function measure(names) local item = pale(names); local out = many(trying(calc, slot.slotName, item)); return numbers(out), out, item end
+		local on = {}
+		for _, a in ipairs(worn) do on[a.name:lower()] = true end
+		for key in pairs(build.data.affinities) do
+			local title = key:gsub("(%a)([%w']*)", function(x, y) return x:upper() .. y end)
+			local r, _, item = measure({ title })
+			local d = describeAffinity(affinitiesOf(item)[1] or fail("PoB cannot read " .. title), dbs, slot.slotName, nil, nil)
+			r.name, r.tag, r.tier, r.worn, r.items, r.on, r.not_counted = title, d.tag, title:match("^%a+"), on[key] or false, d.counts[skillSet()].items, 0, 0
+			for _, l in ipairs(d.lines) do
+				if l.needs <= r.items then r.on = r.on + 1; if l.status == "not_counted" then r.not_counted = r.not_counted + 1 end
+				elseif not r.next then r.next = { needs = l.needs, text = l.text, counted = l.status ~= "not_counted" } end
+			end
+			if detail then r.lines = d.lines end
+			rows[#rows + 1] = r
+		end
+		table.sort(rows, first)
+		local tiers, start, mine = { {}, {}, {} }, {}, {}
+		for t, tier in ipairs(TIERS) do
+			for _, r in ipairs(rows) do if r.tier == tier then table.insert(tiers[t], r.name) end end
+			start[t] = tiers[t][1]
+			for _, a in ipairs(worn) do if a.name:find("^" .. tier) then mine[t] = a.name end end
+		end
+		local tried = {}
+		local function trio(names)
+			local key = table.concat(names, "/")
+			if not tried[key] then
+				local r, out, item = measure(names)
+				r.name, r.names, r.text, r.worse = key, array({ names[1], names[2], names[3] }), item:BuildRaw(), broken(out, base)
+				tried[key] = r
+			end
+			return tried[key]
+		end
+		local function search(order)
+			local best = trio(start)
+			local function attempt(try) local r = trio(try); if order(r, best) then best = r; return true end end
+			if mine[1] and mine[2] and mine[3] then attempt(mine) end
+			for _ = 1, 3 do
+				local moved = false
+				for t = 1, 3 do
+					for i = 1, math.min(6, #tiers[t]) do
+						local try = { best.names[1], best.names[2], best.names[3] }
+						try[t] = tiers[t][i]
+						moved = attempt(try) or moved
+					end
+				end
+				if not moved then break end
+			end
+			return best
+		end
+		local r, safe = search(first), search(soundFirst(first))
+		for _, x in ipairs({ r, safe }) do
+			local item = pale(x.names)
+			x.by_skill, x.rage_lost = x.by_skill or bySkill(trying(calc, slot.slotName, item)), M.describe.rage_lost(slot.slotName, item)
+		end
+		return rows, r, #safe.worse == 0 and safe or nil, numbers(many(trying(calc, slot.slotName, pale({}))))
+	end
+
+	-- The build as it would be with that many items of the tag, without saying which
+	local function withItems(tag, more)
+		local list = build.configTab.modList
+		list:NewMod("Multiplier:AffinityItem" .. tag, "BASE", more, "Studio")
+		local ok, r = pcall(function() local r = numbers(many(drawn)); r.by_skill = bySkill(drawn); return r end)
+		table.remove(list)
+		if not ok then error(r, 0) end
+		return r
+	end
+
+	-- The affixes of an item: those chosen here, or found again by the lines of a copied one
+	local function affixesOf(item)
+		local out, used = {}, { Prefix = 0, Suffix = 0 }
+		if item.crafted then
+			for _, list in ipairs({ "prefixes", "suffixes" }) do
+				for i = 1, limitOf(item, list) do
+					local mod = item[list][i] and item.affixes[item[list][i].modId]
+					if mod then out[#out + 1] = { mod = mod, list = list, at = i, text = modText(mod, item[list][i].range) }; used[mod.type] = used[mod.type] + 1 end
+				end
+			end
+			return out, used, false
+		end
+		local has, whole, unknown = {}, {}, false
+		for _, k in ipairs({ "implicitModLines", "explicitModLines" }) do for _, l in ipairs(item[k]) do has[shape(l.line)] = true end end
+		for i, l in ipairs(item.explicitModLines) do
+			local mod, text = modOf(item, l.line, has), clean(itemLib.applyRange(l.line, l.range or 0.5, l.valueScalar))
+			if not mod or not used[mod.type] then unknown = true
+			elseif whole[mod] then table.insert(whole[mod].lines, i); whole[mod].text = whole[mod].text .. " / " .. text
+			else
+				local x = { mod = mod, lines = { i }, text = text, fixed = l.fractured }
+				out[#out + 1], used[mod.type] = x, used[mod.type] + 1
+				if #mod > 1 then whole[mod] = x end
+			end
+		end
+		return out, used, unknown
+	end
+	local function changed(item, off, f)
+		local it = copyOf(item)
+		if item.crafted then
+			local list = f.mod.type == "Prefix" and "prefixes" or "suffixes"
+			local at = off and off.at
+			for i = 1, limitOf(item, list) do if not at and not item.affixes[item[list][i] and item[list][i].modId] then at = i end end
+			it[list][at] = { modId = f.id, range = 0.5 }
+			it:Craft()
+			return it
+		end
+		for i = #(off and off.lines or {}), 1, -1 do table.remove(it.explicitModLines, off.lines[i]) end
+		for _, line in ipairs(f.mod) do it.explicitModLines[#it.explicitModLines + 1] = { line = itemLib.applyRange(line, 0.5), modTags = f.mod.modTags or {} } end
+		it:BuildAndParseRaw()
+		return it
+	end
+
+	local function reach(a, x, dbs, base)
+		local tab, tag, set, calc = build.itemsTab, x.tag, skillSet(), build.calcsTab:GetMiscCalculator()
+		local worn, first, items = describeAffinities(), better(a.goal), {}
+		if not a.items and #x.next == 0 then fail(x.name .. " gives every bonus it has already") end
+		local res = { name = x.name, tag = tag, items = x.items, next = x.next, aim = a.items or x.next[1].needs, have = array({}), lacking = array({}), changes = array({}) }
+		if res.aim <= x.items then fail(x.name .. " already has " .. x.items .. " items: nothing to reach") end
+		if res.aim > 7 then fail("An affinity has 7 bonuses at most") end
+		-- Bonuses that stop, in every weapon set, when the tags of the item in a slot change
+		local function lost(slot, old, new)
+			local out = array({})
+			for _, w in ipairs(worn) do
+				local change = (new[w.tag] and 1 or 0) - (old[w.tag] and 1 or 0)
+				if change < 0 then
+					for _, l in ipairs(w.lines) do
+						for _, s in ipairs(l.active_sets) do
+							local n = w.counts[s].items
+							if (not slot.weaponSet or slot.weaponSet == s) and n + change < l.needs then out[#out + 1] = { text = l.text, affinity = w.name, tag = w.tag, set = s, needs = l.needs, items = n + change } end
+						end
+					end
+				end
+			end
+			return out
+		end
+		for _, s in ipairs(tab.orderedSlots) do
+			local item = tab.items[s.selItemId or 0]
+			local counts = not s.nodeId and not s.parentSlot and (not s.weaponSet or s.weaponSet == set) and not s.slotName:find("Flask") and not s.slotName:find("Charm") and not s.slotName:find("Jewel")
+			if counts and (item or not s.slotName:find("^Weapon") and not s.slotName:find("^Arm %d") and not s.slotName:find("^Leg %d")) and (s.weaponSet or s:IsShown()) then
+				local old = item and tagsOf(item) or {}
+				local title = item and clean(item.title or item.name) or nil
+				if old[tag] then res.have[#res.have + 1] = { slot = s.slotName, item = title }
+				else
+					local unique = item and (item.rarity == "UNIQUE" or item.rarity == "RELIC")
+					local why = not item and "empty" or unique and "unique" or (item.corrupted or item.mirrored) and "corrupted" or not item.affixes and "no_mods" or nil
+					res.lacking[#res.lacking + 1] = { slot = s.slotName, item = title, fixed = why }
+					local rows = {}
+					local function row(it, more)
+						local ok, out = pcall(many, trying(calc, s.slotName, it))
+						if not ok or not tagsOf(it)[tag] or (out.CombinedDPS or 0) <= 0 and (base.CombinedDPS or 0) > 0 then return end
+						local n = numbers(out)
+						more.slot, more.dps, more.ehp, more.worse, more.lost, more.item, more.text = s.slotName, n.dps, n.ehp, broken(out, base), lost(s, old, tagsOf(it)), title, not more.unique and it:BuildRaw() or nil
+						more.rage_lost, items[more] = M.describe.rage_lost(s.slotName, it), it
+						rows[#rows + 1] = more
+					end
+					if not why then
+						local on, used, unknown = affixesOf(item)
+						local limit = item.rarity == "MAGIC" and 1 or 3
+						-- off: the affix that goes. None when there is room
+						local function look(off, kind)
+							local groups, tags = {}, {}
+							for _, o in ipairs(on) do if o ~= off then groups[o.mod.group or o.mod] = true; for _, t in ipairs(o.mod.tags or {}) do tags[t] = true end end end
+							for _, f in pairs(bestTiers(item, tags, function(mod)
+								if mod.type ~= kind or groups[mod.group] then return false end
+								for _, t in ipairs(mod.modTags or {}) do if t == tag then return true end end
+							end)) do
+								row(changed(item, off, f), { kind = "mod", name = modText(f.mod), add = modText(f.mod), affix = kind, remove = off and off.text or nil, level = math.floor(f.mod.level * 0.8), key = f.id })
+							end
+						end
+						for _, kind in ipairs({ "Prefix", "Suffix" }) do
+							if used[kind] < limit and not unknown then look(nil, kind)
+							else for _, o in ipairs(on) do if o.mod.type == kind and not o.fixed then look(o, kind) end end end
+						end
+					end
+					for key, u in pairs(uniqueList()) do
+						if not u.unreleased and tab:IsItemValidForSlot(u, s.slotName) and tagsOf(u)[tag] then
+							row((readItem({ unique = key })), { kind = "unique", unique = key, name = clean(u.title or u.name), base = u.baseName, level = u.requirements and u.requirements.level or 0 })
+						end
+					end
+					table.sort(rows, soundFirst(first))
+					-- Each mod once, where it costs least, and the best few of each kind
+					local seen, left = {}, { mod = 3, unique = 2 }
+					for _, r in ipairs(rows) do
+						if left[r.kind] > 0 and not (r.key and seen[r.key]) then
+							seen[r.key or r.unique], left[r.kind], r.key = true, left[r.kind] - 1, nil
+							r.by_skill = bySkill(trying(calc, s.slotName, items[r]))
+							res.changes[#res.changes + 1] = r
+						end
+					end
+				end
+			end
+		end
+		table.sort(res.changes, function(p, q)
+			if (#p.worse == 0) ~= (#q.worse == 0) then return #p.worse == 0 end
+			if p.dps ~= q.dps or p.ehp ~= q.ehp or p.name ~= q.name then return first(p, q) end
+			return p.slot < q.slot
+		end)
+		local short = res.aim - x.items
+		if short > 1 then
+			local chosen, taken = array({}), {}
+			for _, c in ipairs(res.changes) do if #chosen < short and not taken[c.slot] then taken[c.slot] = true; chosen[#chosen + 1] = c end end
+			if #chosen == short then
+				local ids, skills = {}, nil
+				local ok, out = pcall(dry, function()
+					for i, c in ipairs(chosen) do
+						local item = readItem(c.unique and { unique = c.unique } or { text = c.text })
+						item.id = 900000 + i; ids[i] = item.id
+						tab.items[item.id] = item
+						slotCalled(c.slot):SetSelItemId(item.id)
+					end
+					recalc()
+					local out = many(drawn)
+					skills = bySkill(drawn)
+					return out
+				end)
+				for _, id in ipairs(ids) do build.itemsTab.items[id] = nil end
+				if not ok then error(out, 0) end
+				local n = numbers(out)
+				res.together = { changes = array({}), dps = n.dps, ehp = n.ehp, by_skill = skills, worse = broken(out, base) }
+				for i, c in ipairs(chosen) do res.together.changes[i] = { slot = c.slot, name = c.name, kind = c.kind, unique = c.unique, remove = c.remove, text = c.text } end
+			end
+		end
+		return res
+	end
+
+	function M.affinity(a)
+		need()
+		local skills, base = choose(a)
+		local worn, slot = array({}), nil
+		for _, it in ipairs(affinityItems()) do if it.item.type == "Jewel" then slot = slotCalled(it.slot) end end
+		if not slot then
+			local free = {}
+			for _, s in ipairs(slots()) do
+				if build.itemsTab:IsItemValidForSlot(pale({}), s.slotName) then free[#free + 1] = s.slotName; if s.slotName == a.slot then slot = s end end
+			end
+			if not slot then fail(#free == 0 and "This build has no jewel socket for Pale Sovereign's Demand" or "No Pale Sovereign's Demand is worn: give the jewel socket to measure it in: " .. table.concat(free, ", ")) end
+		end
+		local dbs, set = affinityCounts(), skillSet()
+		for _, d in ipairs(describeAffinities()) do
+			local w = { name = d.name, tag = d.tag, items = d.counts[set].items, counts = d.counts, next = array({}) }
+			for _, l in ipairs(d.lines) do if l.needs > w.items then w.next[#w.next + 1] = { needs = l.needs, short = l.needs - w.items, text = l.text, counted = l.status ~= "not_counted" } end end
+			worn[#worn + 1] = w
+		end
+		local res = { slot = slot.slotName, set = set, now = numbers(base), worn = worn, skills = skills, config_hints = M.describe.config_hints(true) }
+		for _, w in ipairs(worn) do
+			if not a.reach or w.name:lower() == a.reach:lower() then for _, n in ipairs(w.next) do local r = withItems(w.tag, n.short); n.dps, n.ehp, n.by_skill = r.dps, r.ehp, r.by_skill end end
+		end
+		if a.reach then
+			local known = build.data.affinities[a.reach:lower()] or fail("There is no affinity named " .. a.reach)
+			for _, w in ipairs(worn) do if w.name:lower() == a.reach:lower() then res.reach = reach(a, w, dbs, base) end end
+			if not res.reach then fail(a.reach .. " is not on the jewel worn. Equip a jewel that grants it first") end
+			return res
+		end
+		res.affinities, res.best, res.safe, res.empty = compare(slot, a.goal, dbs, base, a.detail, worn)
+		return res
+	end
+	-- ---------- Time-Lost jewels: what is in each circle, which mods pay there, and where the jewels worn belong
+	local SIZES, NODES = { "JewelRadiusMediumSize", "JewelRadiusLargeSize" }, { Normal = "small", Notable = "notable" }
+	local KINDS = { "small", "notable" }
+	local function sockets()
+		local out = {}
+		for _, s in ipairs(build.itemsTab.orderedSlots) do
+			local n = s.nodeId and build.spec.allocNodes[s.nodeId]
+			if n and n.nodesInRadius and not n.sinister then out[#out + 1] = s end
+		end
+		return out
+	end
+	local function timeLost(item) return item and item.base and item.base.type == "Jewel" and item.base.subType == "Radius" and item.rarity ~= "UNIQUE" and item.rarity ~= "RELIC" end
+	-- The passives the main skill's weapon set has, in the circle of a socket. but: passives another jewel's circle has as well
+	local function circle(node, size, but)
+		local index = data.resolveTimeLostRadiusIndex(size, build.calcsTab.mainEnv.modDB:Sum("INC", nil, "NonUniqueTimeLostJewelRadius"))
+		local out = { size = ({ "Small", "Medium", "Large", "Very Large" })[size], radius = math.floor(data.jewelRadius[index].outer * data.gameConstants["PassiveTreeJewelDistanceMultiplier"]), small = 0, notable = 0, attribute = 0, names = array({}), ids = {} }
+		for id, n in pairs(node.nodesInRadius[index]) do
+			local on = build.calcsTab.mainEnv.allocNodes[id]
+			if on and not on.ascendancyName and NODES[on.type] and not (but and but[id]) then
+				local k = on.type == "Normal" and on.isAttribute and "attribute" or NODES[on.type]
+				out[k] = out[k] + 1
+				out.ids[id] = k
+				if k == "notable" then out.names[#out.names + 1] = clean(on.dn) end
+			end
+		end
+		table.sort(out.names)
+		return out
+	end
+	-- Radius of the Small, Medium and Large circle on the tree, as this build has them
+	function M.describe.jewel_radii()
+		local out, more = array({}), build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB:Sum("INC", nil, "NonUniqueTimeLostJewelRadius") or 0
+		for i = 1, 3 do out[i] = math.floor(data.jewelRadius[data.resolveTimeLostRadiusIndex(i, more)].outer * data.gameConstants["PassiveTreeJewelDistanceMultiplier"]) end
+		return out
+	end
+	local function radii(node)
+		local out = array({})
+		for i = 1, 3 do local c = circle(node, i); c.ids = nil; out[i] = c end
+		return out
+	end
+	local function made(base, ids)
+		local item = newItem({ base = base, title = "Target" })
+		setMods(item, ids)
+		return item
+	end
+	local function tryIn(calc, s, item) return many(trying(calc, s.slotName, item)) end
+	local BASES = { "Ruby", "Emerald", "Sapphire", "Diamond" }
+
+	-- What one passive gives with each mod, measured where most passives of its kind are. The values of the mods of a jewel add
+	-- up nearly, so they choose which jewels to make; every number given out is of a whole jewel in the build
+	local function valueMods(calc, open, covered)
+		local all, places, out, rows = made("Time-Lost Diamond", {}), {}, {}, array({})
+		for _, kind in ipairs(KINDS) do
+			for _, s in ipairs(open) do
+				local n = circle(build.spec.nodes[s.nodeId], 2, covered[s.slotName])[kind]
+				if n > 0 and (not places[kind] or n > places[kind].n) then places[kind] = { slot = s, n = n } end
+			end
+			local at = places[kind]
+			if at then at.base = numbers(tryIn(calc, at.slot, made("Time-Lost Diamond", { SIZES[1] }))) end
+		end
+		local bases = {}
+		for _, b in ipairs(BASES) do bases[b] = made("Time-Lost " .. b, {}) end
+		for id, mod in pairs(all.affixes) do
+			local kind = KINDS[mod.nodeType or 0]
+			if kind and all:GetModSpawnWeight(mod) > 0 then
+				local m = { id = id, mod = mod, kind = kind, dps = 0, ehp = 0, name = id, bases = {} }
+				for _, b in ipairs(BASES) do if bases[b]:GetModSpawnWeight(mod) > 0 then m.bases[b] = true end end
+				local at = places[kind]
+				if at then
+					local got = numbers(tryIn(calc, at.slot, made("Time-Lost Diamond", { SIZES[1], id })))
+					m.dps, m.ehp = (got.dps - at.base.dps) / at.n, (got.ehp - at.base.ehp) / at.n
+				end
+				out[#out + 1] = m
+				local row = { id = id, text = modText(mod), kind = kind, affix = mod.type, bases = array({}), dps_each = num(m.dps), ehp_each = num(m.ehp) }
+				for _, b in ipairs(BASES) do if m.bases[b] then row.bases[#row.bases + 1] = b end end
+				rows[#rows + 1] = row
+			end
+		end
+		return out, rows
+	end
+
+	local EFFECTS = { { id = "JewelRadiusSmallNodeEffect", kind = "small" }, { id = "JewelRadiusNotableEffectNew", kind = "notable" } }
+	-- For one socket: the best jewel of each base
+	local function targetsOf(calc, s, mods, covered, goal, base)
+		local by, order, node = goal == "ehp" and "ehp" or "dps", better(goal), build.spec.nodes[s.nodeId]
+		local empty, sizes = numbers(tryIn(calc, s, made("Time-Lost Diamond", {}))), {}
+		for size = 1, 3 do
+			local ids = size > 1 and { SIZES[size - 1] } or {}
+			local x = { count = circle(node, size, covered), ids = ids, effect = {} }
+			x.base = size > 1 and numbers(tryIn(calc, s, made("Time-Lost Diamond", ids))) or empty
+			for _, e in ipairs(EFFECTS) do x.effect[e.kind] = numbers(tryIn(calc, s, made("Time-Lost Diamond", { e.id, ids[1] })))[by] - x.base[by] end
+			sizes[size] = x
+		end
+		local out = {}
+		for _, b in ipairs(BASES) do
+			local plans = {}
+			for size, x in ipairs(sizes) do
+				local lists = { Prefix = {}, Suffix = {} }
+				for _, m in ipairs(mods) do
+					local worth = m[by] * x.count[m.kind] * (size == 3 and m.kind == "small" and 0.75 or 1)
+					if m.bases[b] and worth > 0 then table.insert(lists[m.mod.type], { id = m.id, worth = worth, kind = m.kind, group = m.mod.group }) end
+				end
+				for _, l in pairs(lists) do table.sort(l, function(p, q) if p.worth ~= q.worth then return p.worth > q.worth end return p.id < q.id end); for i = #l, 6, -1 do l[i] = nil end end
+				for _, e in ipairs(EFFECTS) do table.insert(lists.Suffix, { id = e.id, worth = x.effect[e.kind], effect = e.kind, group = e.id }) end
+				-- Every one, two or none of a list
+				local function pairsOf(list, most)
+					local sets = { {} }
+					for i, p in ipairs(list) do
+						sets[#sets + 1] = { p }
+						if most > 1 then for k = i + 1, #list do if list[k].group ~= p.group then sets[#sets + 1] = { p, list[k] } end end end
+					end
+					return sets
+				end
+				for _, pre in ipairs(pairsOf(lists.Prefix, 2 - #x.ids)) do
+					for _, suf in ipairs(pairsOf(lists.Suffix, 2)) do
+						local more, total, ids = { small = 1, notable = 1 }, x.base[by], {}
+						for _, p in ipairs(suf) do if p.effect then more[p.effect] = 1.2 end end
+						for _, id in ipairs(x.ids) do ids[#ids + 1] = id end
+						for _, l in ipairs({ pre, suf }) do for _, p in ipairs(l) do total = total + p.worth * (p.effect and 1 or more[p.kind]); ids[#ids + 1] = p.id end end
+						plans[#plans + 1] = { ids = ids, total = total, key = table.concat(ids, ",") }
+					end
+				end
+			end
+			table.sort(plans, function(p, q) if p.total ~= q.total then return p.total > q.total end return p.key < q.key end)
+			local best
+			for i = 1, math.min(4, #plans) do
+				local item = made("Time-Lost " .. b, plans[i].ids)
+				local stats = tryIn(calc, s, item)
+				local t = numbers(stats)
+				t.name, t.slot, t.base, t.text, t.worse, t.mods, t.size = plans[i].key, s.slotName, "Time-Lost " .. b, item:BuildRaw(), broken(stats, base), array({}), "Small"
+				for _, id in ipairs(plans[i].ids) do
+					if id == SIZES[1] then t.size = "Medium" elseif id == SIZES[2] then t.size = "Large" end
+					t.mods[#t.mods + 1] = modText(item.affixes[id])
+				end
+				if not best or order(t, best) then best = t; best.item = item end
+			end
+			best.by_skill, best.rage_lost, best.item = bySkill(trying(calc, s.slotName, best.item)), M.describe.rage_lost(s.slotName, best.item), nil
+			out[#out + 1] = best
+		end
+		table.sort(out, order)
+		for _, t in ipairs(out) do t.name = nil end
+		return out, empty
+	end
+
+	-- f may put jewels in sockets with the function it is given; they go back, and the build is as it was afterwards.
+	-- The numbers in between come from a calculator of their own: drawing the whole build again each time is slow
+	local function placing(f)
+		local was, state = {}, snapshot()
+		for _, s in ipairs(sockets()) do was[#was + 1] = { s, s.selItemId or 0 } end
+		local function put(list) for _, p in ipairs(list) do if (p[1].selItemId or 0) ~= p[2] then p[1]:SetSelItemId(p[2]) end end end
+		local ok, res = pcall(f, put, function() put(was) end)
+		put(was)
+		recalc()
+		if snapshot().xml ~= state.xml then open(state) end
+		if not ok then error(res, 0) end
+		return res
+	end
+
+	-- The Time-Lost jewels worn in other sockets; jewels in their way go where they came from
+	local function arrange(open, goal, base)
+		local tab, mine, rest, order = build.itemsTab, {}, {}, better(goal)
+		for i, s in ipairs(open) do
+			local item = tab.items[s.selItemId or 0]
+			if timeLost(item) then mine[#mine + 1] = { at = i, id = s.selItemId, item = item } else rest[#rest + 1] = { at = i, id = s.selItemId or 0, item = item } end
+		end
+		if #mine == 0 or #open < 2 then return end
+		-- Each jewel alone in each socket, the other Time-Lost jewels off
+		local off, worth = {}, {}
+		for _, m in ipairs(mine) do off[#off + 1] = { open[m.at], 0 } end
+		return placing(function(place, back)
+			place(off)
+			local calc = build.calcsTab.calcs.getMiscCalculator(build)
+			for k, m in ipairs(mine) do
+				worth[k] = {}
+				for i, s in ipairs(open) do worth[k][i] = tab:IsItemValidForSlot(m.item, s.slotName) and numbers(tryIn(calc, s, m.item))[goal == "ehp" and "ehp" or "dps"] or -math.huge end
+			end
+			local ways, taken, at = {}, {}, {}
+			local function go(k, total)
+				if k > #mine then
+					local w = { total = total, name = table.concat(at, ","), at = {} }
+					for i, v in ipairs(at) do w.at[i] = v end
+					ways[#ways + 1] = w
+					return
+				end
+				for i = 1, #open do if not taken[i] and worth[k][i] > -math.huge then taken[i] = true; at[k] = i; go(k + 1, total + worth[k][i]); taken[i] = nil; at[k] = nil end end
+			end
+			go(1, 0)
+			table.sort(ways, function(x, y) if x.total ~= y.total then return x.total > y.total end return x.name < y.name end)
+			local best = numbers(base); best.name, best.worse = "", {}
+			local worn = best
+			for i = 1, math.min(12, #ways) do
+				local put, moves, full = {}, array({}), {}
+				for k, m in ipairs(mine) do put[#put + 1] = { open[ways[i].at[k]], m.id, m.at }; full[ways[i].at[k]] = true end
+				-- The others stay where they are if they can
+				local free, homeless = {}, {}
+				for _, x in ipairs(rest) do if full[x.at] then homeless[#homeless + 1] = x else full[x.at] = true end end
+				for k = 1, #open do if not full[k] then free[#free + 1] = k end end
+				for k, x in ipairs(homeless) do put[#put + 1] = { open[free[k]], x.id, x.at } end
+				for _, p in ipairs(put) do if p[2] ~= 0 and open[p[3]] ~= p[1] then moves[#moves + 1] = { slot = p[1].slotName, from = open[p[3]].slotName, name = clean(tab.items[p[2]].title or tab.items[p[2]].name) } end end
+				if #moves > 0 then
+					back()
+					local fine, stats = pcall(function() place(put); return many(drawn) end)
+					if fine then
+						local t = numbers(stats)
+						t.name, t.moves, t.worse = ways[i].name, moves, broken(stats, base)
+						local gain = t[goal == "ehp" and "ehp" or "dps"] - best[goal == "ehp" and "ehp" or "dps"]
+						if gain > 0.5 and #t.worse == 0 then best = t; best.put = put end
+					end
+				end
+			end
+			if best ~= worn then back(); place(best.put); best.by_skill = bySkill(drawn); best.name, best.put = nil, nil; return best end
+		end)
+	end
+
+	-- A jewel copied from a shop: its numbers in every socket, and what each of its lines adds in the best one
+	local function rate(calc, item, open, found, goal, base)
+		local by, rows, order = goal == "ehp" and "ehp" or "dps", array({}), better(goal)
+		for _, s in ipairs(open) do
+			local stats, on = tryIn(calc, s, item), build.itemsTab.items[s.selItemId or 0]
+			local t = numbers(stats)
+			t.by_skill, t.rage_lost = bySkill(trying(calc, s.slotName, item)), M.describe.rage_lost(s.slotName, item)
+			t.slot, t.name, t.replaces, t.worse = s.slotName, s.slotName, on and clean(on.title or on.name) or nil, broken(stats, base)
+			local top = found[s.slotName]
+			local room = top.best[by] - top.empty[by]
+			t.of_best = room > 0 and num(math.max(0, (t[by] - top.empty[by]) / room * 100)) or nil
+			rows[#rows + 1] = t
+		end
+		table.sort(rows, order)
+		for _, t in ipairs(rows) do t.name = nil end
+		local lines, s = array({}), slotCalled(rows[1].slot)
+		for i, l in ipairs(item.explicitModLines) do
+			if not l.line:lower():find("^upgrades radius") then
+				local it = copyOf(item)
+				table.remove(it.explicitModLines, i)
+				it:BuildAndParseRaw()
+				local t = numbers(tryIn(calc, s, it))
+				lines[#lines + 1] = { text = clean(itemLib.applyRange(l.line, l.range or 0.5, l.valueScalar)), dps_gain = num(rows[1].dps - t.dps), ehp_gain = num(rows[1].ehp - t.ehp) }
+			end
+		end
+		return { name = clean(item.title or item.name), base = item.baseName, slots = rows, lines = lines }
+	end
+
+	function M.time_lost(a)
+		need()
+		local skills, base = choose(a)
+		local tab, spec, item = build.itemsTab, build.spec, nil
+		if a.text then
+			item = readItem({ text = a.text })
+			if not timeLost(item) then fail("This is not a Time-Lost jewel (Time-Lost Ruby, Emerald, Sapphire or Diamond)") end
+		end
+		local res, open, calc = { now = numbers(base), set = skillSet(), sockets = array({}), targets = array({}), nearby = array({}), skills = skills, config_hints = M.describe.config_hints(true) }, sockets(), build.calcsTab:GetMiscCalculator()
+		-- PoB gives a passive in two circles the lines of one jewel only
+		local circles, covered = {}, {}
+		for _, s in ipairs(open) do local it = tab.items[s.selItemId or 0]; if timeLost(it) then circles[s.slotName] = circle(spec.nodes[s.nodeId], it.jewelRadiusIndex or 1).ids end end
+		for _, s in ipairs(open) do
+			covered[s.slotName] = {}
+			for other, ids in pairs(circles) do if other ~= s.slotName then for id in pairs(ids) do covered[s.slotName][id] = true end end end
+			local n, it, twice = spec.nodes[s.nodeId], tab.items[s.selItemId or 0], 0
+			for id in pairs(circles[s.slotName] or {}) do if covered[s.slotName][id] then twice = twice + 1 end end
+			res.sockets[#res.sockets + 1] = { slot = s.slotName, node = s.nodeId, x = math.floor(n.x), y = math.floor(n.y), name = it and clean(it.title or it.name) or nil, base = it and it.baseName or nil, time_lost = timeLost(it) or false, size = timeLost(it) and ({ "Small", "Medium", "Large", "Very Large" })[it.jewelRadiusIndex or 1] or nil, shared = twice, radii = radii(n) }
+		end
+		for id, n in pairs(spec.nodes) do
+			if n.type == "Socket" and not spec.allocNodes[id] and n.nodesInRadius and not n.sinister and not n.ascendancyName and (n.pathDist or 1000) <= 8 then
+				res.nearby[#res.nearby + 1] = { node = id, x = math.floor(n.x), y = math.floor(n.y), points = n.pathDist, radii = radii(n) }
+			end
+		end
+		table.sort(res.nearby, function(x, y) if x.points ~= y.points then return x.points < y.points end return x.node < y.node end)
+		for i = #res.nearby, 7, -1 do res.nearby[i] = nil end
+		if #open == 0 then if item then fail("This build has no jewel socket on the tree") end res.mods = array({}); return res end
+		local mods, rows = valueMods(calc, open, covered)
+		local found, by = {}, a.goal == "ehp" and "ehp_each" or "dps_each"
+		for i, s in ipairs(open) do
+			local list, empty = targetsOf(calc, s, mods, covered[s.slotName], a.goal, base)
+			res.sockets[i].empty, found[s.slotName] = empty, { best = list[1], empty = empty }
+			for _, t in ipairs(list) do res.targets[#res.targets + 1] = t end
+		end
+		local second = by == "dps_each" and "ehp_each" or "dps_each"
+		table.sort(rows, function(x, y)
+			if x[by] ~= y[by] then return x[by] > y[by] end
+			if x[second] ~= y[second] then return x[second] > y[second] end
+			return x.id < y.id
+		end)
+		for i = #rows, 1, -1 do if i > 30 or rows[i].dps_each <= 0 and rows[i].ehp_each <= 0 then table.remove(rows, i) end end
+		res.mods = rows
+		if item then res.rated = rate(calc, item, open, found, a.goal, base) end
+		res.arrange = arrange(open, a.goal, base)
+		return res
+	end
+	-- Jewels to other sockets, all at once: each into 'slot' from the socket it is in now
+	function M.move_jewels(a)
+		need()
+		local put, to, from, had = {}, {}, {}, describeAffinities()
+		local function socket(name) for _, s in ipairs(sockets()) do if s.slotName == name then return s end end fail(tostring(name) .. " is not a jewel socket this build has taken") end
+		for _, m in ipairs(a.moves or {}) do
+			local s, f = socket(m.slot), socket(m.from)
+			if to[m.slot] or from[m.from] then fail("A socket is named twice") end
+			to[m.slot], from[m.from] = true, f.selItemId or 0
+			put[#put + 1] = { s, f.selItemId or 0 }
+		end
+		if #put == 0 then fail("Give the moves") end
+		for n in pairs(from) do
+			-- What leaves a socket nothing goes into leaves it empty; what stays may not be lost under a jewel put on it
+			if not to[n] then put[#put + 1] = { socket(n), 0 } end
+		end
+		for _, m in ipairs(a.moves) do if from[m.slot] == nil and (socket(m.slot).selItemId or 0) ~= 0 then fail("The jewel in " .. m.slot .. " would be lost: name the two sockets both ways to exchange them") end end
+		local state = change(function() for _, p in ipairs(put) do p[1]:SetSelItemId(p[2]) end; build.itemsTab:PopulateSlots() end)
+		state.affinity_lost = affinityLost(had, state.affinities)
+		return state
+	end
+
+	-- ---------- Timeless jewels: what one may do in each socket, and what one does once its notables were seen in game
+	-- How often each notable comes up: the published spawn weights (poe2db). Undying Hate has all alike, but for one that never comes
+	local WEIGHTS = { kalguur = { 1000, 1000, 250, 1000, 500, 500, 500, 500, 500, 500, 500, 500, 250, 1000, 1000, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 1000, 500, 500, 500, 500, 500, 250, 500, 1000, 500, 500 }, abyss = { [22] = 0 } }
+	local JEWELS = {
+		{ name = "Undying Hate", kind = "abyss", leaders = { "Amanamu", "Kulemak", "Kurgal", "Tecrod", "Ulaman" }, line = "Glorifying the defilement of 79 souls in tribute to %s", by = "Abyssals" },
+		{ name = "Heroic Tragedy", kind = "kalguur", leaders = { "Vorana", "Medved", "Olroth" }, line = "Remembrancing 100 songworthy deeds by the line of %s", by = "Kalguur" },
+	}
+	local function jewelOf(item) local c = conqueror(item); for _, j in ipairs(JEWELS) do if c and j.kind == c.conqueror.type then return j, c end end end
+	local function legion(kind)
+		local out, all = {}, 0
+		for _, n in ipairs(build.spec.tree.legion.nodes) do
+			local i = n.id:match("^" .. kind .. "_notable_?(%d+)$")
+			local weight = i and (WEIGHTS[kind][tonumber(i)] or 100) or 0
+			if weight > 0 then out[#out + 1] = { id = n.id, name = n.dn, stats = clean(table.concat(n.sd or {}, "; ")), weight = weight, node = n }; all = all + weight end
+		end
+		for _, n in ipairs(out) do n.part = n.weight / all end
+		return out
+	end
+	-- The notables taken that the jewel in a socket conquers. counts: the main skill's weapon set has it
+	local function conquered(socket)
+		local spec, set, out, stones, small = build.spec, skillSet(), array({}), array({}), 0
+		local s = spec.nodes[socket]
+		local item = build.itemsTab.items[spec.jewels[socket] or 0]
+		local seen = seenIn(spec, socket) or {}
+		for id in pairs(item and s.nodesInRadius[item.jewelRadiusIndex or 4] or {}) do
+			local n = spec.allocNodes[id]
+			if n and n.conqueredBy and not n.ascendancyName then
+				if n.type == "Notable" then
+					local became = seen[id]
+					out[#out + 1] = { id = id, name = clean(spec.tree.nodes[id].dn), counts = (n.allocMode or 0) == 0 or n.allocMode == set, becomes = became and clean(n.dn) or nil, stats = became and clean(table.concat(n.sd or {}, "; ")) or nil }
+				elseif n.type == "Keystone" then stones[#stones + 1] = { id = id, name = clean(spec.tree.nodes[id].dn), becomes = clean(n.dn), stats = clean(table.concat(n.sd or {}, "; ")) }
+				elseif n.type == "Normal" then small = small + 1 end
+			end
+		end
+		local function byName(x, y) if x.name ~= y.name then return x.name < y.name end return x.id < y.id end
+		table.sort(out, byName); table.sort(stones, byName)
+		return out, stones, small
+	end
+	local function describe(s)
+		local j, c = jewelOf(build.itemsTab.items[s.selItemId or 0])
+		local r = { slot = s.slotName, jewel = j.name, leader = j.leaders[c.conqueror.id], number = c.id, unknown = 0 }
+		r.notables, r.keystones, r.small = conquered(s.nodeId)
+		for _, n in ipairs(r.notables) do if not n.becomes then r.unknown = r.unknown + 1 end end
+		return r
+	end
+	function M.describe.timeless()
+		local out = array({})
+		for _, s in ipairs(sockets()) do if jewelOf(build.itemsTab.items[s.selItemId or 0]) then out[#out + 1] = describe(s) end end
+		return out
+	end
+	-- Only one Historic jewel can be worn: another one goes. The passives are conquered when the tree is worked out, not by PoB's calculator
+	local function settle(s, id)
+		for _, o in ipairs(sockets()) do if o ~= s and jewelOf(build.itemsTab.items[o.selItemId or 0]) then o:SetSelItemId(0) end end
+		if (s.selItemId or 0) ~= id then s:SetSelItemId(id) end
+		build.spec:BuildAllDependsAndPaths()
+	end
+	local lastId = 910000
+	-- Runs f with a function that puts a jewel in a socket for now
+	local function lending(f)
+		local ids, spec = {}, build.spec
+		local seen = spec.studioSeen
+		local ok, res = pcall(placing, function(_, back)
+			return f(function(s, item)
+				back()
+				lastId = lastId + 1
+				item.id = lastId
+				ids[#ids + 1], build.itemsTab.items[item.id] = item.id, item
+				settle(s, item.id)
+			end)
+		end)
+		spec.studioSeen = seen
+		for _, id in ipairs(ids) do build.itemsTab.items[id] = nil end
+		build.spec:BuildAllDependsAndPaths()
+		recalc()
+		if not ok then error(res, 0) end
+		return res
+	end
+	local function timeless(j, leader)
+		return (readItem({ text = "Rarity: UNIQUE\n" .. j.name .. "\nTimeless Jewel\nLimited to: 1 Historic\nRadius: Very Large\nImplicits: 0\n" .. j.line:format(leader) .. "\nPassives in radius are Conquered by the " .. j.by .. "\nHistoric" }))
+	end
+
+	function M.timeless(a)
+		need()
+		local skills, base = choose(a)
+		local by, order, now = a.goal == "ehp" and "ehp" or "dps", better(a.goal), numbers(base)
+		local res = { now = now, skills = skills, number_known = false, sockets = array({}), pools = {}, config_hints = M.describe.config_hints(true) }
+		local pools = {}
+		for _, j in ipairs(JEWELS) do
+			pools[j.kind], res.pools[j.kind] = legion(j.kind), array({})
+			for i, n in ipairs(pools[j.kind]) do res.pools[j.kind][i] = { id = n.id, name = n.name, stats = n.stats, chance = num(n.part * 100) } end
+		end
+		lending(function(lend)
+			for _, s in ipairs(sockets()) do
+				local on = build.itemsTab.items[s.selItemId or 0]
+				local replaces, rage = on and clean(on.title or on.name) or nil, M.describe.rage_lost(s.slotName, timeless(JEWELS[1], JEWELS[1].leaders[1]))
+				for _, j in ipairs(JEWELS) do
+					local row = { slot = s.slotName, node = s.nodeId, jewel = j.name, kind = j.kind, replaces = replaces, best = array({}), rage_lost = rage }
+					local calc, off
+					-- The jewel with none of the notables: what it takes away, and its keystone
+					local function without(leader)
+						lend(s, timeless(j, leader))
+						off = {}
+						row.notables, row.keystones, row.small = conquered(s.nodeId)
+						for _, n in ipairs(row.notables) do n.becomes, n.stats = nil, nil; if n.counts then off[build.spec.nodes[n.id]] = true end end
+						calc = build.calcsTab.calcs.getMiscCalculator(build)
+						return many(function(skip) return calc({ removeNodes = off }, nil, nil, skip) end)
+					end
+					local first = without(j.leaders[1])
+					if #row.keystones > 0 then
+						row.leaders = array({})
+						for i, leader in ipairs(j.leaders) do
+							local stats = i == 1 and first or without(leader)
+							local r = numbers(stats)
+							r.name, r.keystone, r.worse = leader, row.keystones[1].becomes, broken(stats, base)
+							row.leaders[i] = r
+						end
+						table.sort(row.leaders, order)
+						row.leader = row.leaders[1].name
+						first = without(row.leader)
+					end
+					local stats = first
+					row.without, row.worse = numbers(stats), broken(stats, base)
+					local count = 0
+					for _ in pairs(off) do count = count + 1 end
+					row.counts = count
+					if count > 0 then
+						local list = {}
+						for i, n in ipairs(pools[j.kind]) do
+							local got = numbers(many(function(skip) return calc({ removeNodes = off, addNodes = { [n.node] = true } }, nil, nil, skip) end))
+							list[i] = { name = n.name, id = n.id, stats = n.stats, part = n.part, dps = got.dps / math.max(row.without.dps, 1e-6), ehp = got.ehp / math.max(row.without.ehp, 1e-6) }
+						end
+						-- Many jewels drawn by chance. The gains of notables are taken to multiply
+						local seed, draws, wins = 20260101, {}, 0
+						local function random() seed = (seed * 16807) % 2147483647; return seed / 2147483647 end
+						for i = 1, 4000 do
+							local d = { dps = row.without.dps, ehp = row.without.ehp, name = tostring(i) }
+							for _ = 1, count do
+								local r, k = random(), 1
+								while k < #list and r > list[k].part do r = r - list[k].part; k = k + 1 end
+								d.dps, d.ehp = d.dps * list[k].dps, d.ehp * list[k].ehp
+							end
+							if d[by] > now[by] * 1.0001 then wins = wins + 1 end
+							draws[i] = d
+						end
+						table.sort(draws, function(x, y) return order(y, x) end)
+						row.chance = num(wins / #draws * 100)
+						for k, at in pairs({ low = 0.1, middle = 0.5, high = 0.9 }) do local d = draws[math.floor(#draws * at)]; row[k] = { dps = num(d.dps), ehp = num(d.ehp) } end
+						table.sort(list, order)
+						for i, n in ipairs(list) do
+							if i <= 8 and n[by] > 1.00001 then row.best[#row.best + 1] = { id = n.id, name = n.name, stats = n.stats, chance = num(n.part * 100), dps_gain = num((n.dps - 1) * 100), ehp_gain = num((n.ehp - 1) * 100) } end
+						end
+					end
+					res.sockets[#res.sockets + 1] = row
+				end
+			end
+		end)
+		table.sort(res.sockets, function(x, y)
+			if (x.chance or -1) ~= (y.chance or -1) then return (x.chance or -1) > (y.chance or -1) end
+			if x.without[by] ~= y.without[by] then return x.without[by] > y.without[by] end
+			if x.slot ~= y.slot then return x.slot < y.slot end
+			return x.jewel < y.jewel
+		end)
+		return res
+	end
+
+	-- The jewel of the text, or the one worn, with what was seen; checks the names
+	local function named(a, item)
+		local s
+		for _, o in ipairs(sockets()) do if o.slotName == a.slot then s = o end end
+		if not s then fail(tostring(a.slot) .. " is not a jewel socket this build has taken") end
+		local j, c = jewelOf(item or build.itemsTab.items[s.selItemId or 0])
+		if not j then fail(item and "This is not Undying Hate or Heroic Tragedy" or a.slot .. " holds no Undying Hate or Heroic Tragedy: give its text") end
+		return s, j, c
+	end
+	local function note(s, j, c, seen)
+		local spec, nodes, known = build.spec, {}, {}
+		for id, became in pairs(seenIn(spec, s.nodeId) or {}) do nodes[id] = became end
+		for _, n in ipairs(spec.tree.legion.nodes) do if n.id:find("^" .. j.kind .. "_notable") then known[n.id], known[n.dn:lower()] = n.id, n.id end end
+		for _, x in ipairs(seen or {}) do
+			local n = spec.nodes[tonumber(x.node) or -1]
+			if not n or n.type ~= "Notable" or not n.conqueredBy then fail("Passive " .. tostring(x.node) .. " is not a notable in the circle of " .. s.slotName) end
+			nodes[n.id] = x.notable ~= "" and (known[tostring(x.notable):lower()] or fail(tostring(x.notable) .. " is not a notable of " .. j.name)) or nil
+		end
+		local all = {}
+		for k, v in pairs(spec.studioSeen or {}) do all[k] = v end
+		all[s.nodeId] = { jewel = seenKey(c), nodes = nodes }
+		spec.studioSeen = all
+		spec:BuildAllDependsAndPaths()
+	end
+	function M.try_timeless(a)
+		need()
+		local item = a.text and readItem({ text = a.text })
+		local s, j, c = named(a, item)
+		local skills = choose({})
+		local before, rage = pick(build.calcsTab.mainOutput), M.describe.rage_lost(s.slotName, item or build.itemsTab.items[s.selItemId])
+		return lending(function(lend)
+			if item then lend(s, item) end
+			note(s, j, c, a.seen)
+			local r = describe(s)
+			r.before, r.after, r.skills, r.by_skill, r.rage_lost = before, pick(drawn()), skills, bySkill(drawn), rage
+			r.worse, r.pool = broken(r.after, before), array({})
+			for i, n in ipairs(legion(j.kind)) do r.pool[i] = n.name end
+			table.sort(r.pool)
+			return r
+		end)
+	end
+	function M.equip_timeless(a)
+		need()
+		local had, item = describeAffinities(), a.text and readItem({ text = a.text })
+		local s, j, c = named(a, item)
+		local state = change(function()
+			if item then
+				build.itemsTab:AddItem(item, true)
+				settle(s, item.id)
+				build.itemsTab:PopulateSlots()
+			end
+			note(s, j, c, a.seen)
+		end)
+		state.equipped, state.affinity_lost = s.slotName, affinityLost(had, state.affinities)
+		return state
+	end
+
+	-- ---------- Grand Spectrum: every mix of one to three together, since each counts all of them
+	local KINDS3, MOST = { "Ruby", "Emerald", "Sapphire" }, 3
+	local function spectrum(base)
+		for key, u in pairs(uniqueList()) do if u.title == "Grand Spectrum" and u.baseName == base then return (readItem({ unique = key })) end end
+		fail("A Grand Spectrum is a Ruby, Emerald or Sapphire")
+	end
+	local function isSpectrum(item) return item and item.title == "Grand Spectrum" end
+	function M.spectrum(a)
+		need()
+		local tab, had = build.itemsTab, describeAffinities()
+		local skills, base = choose(a)
+		local order, res = soundFirst(better(a.goal)), { now = numbers(base), skills = skills, worn = 0, sets = array({}), config_hints = M.describe.config_hints(true) }
+		local open, was, items, worth = {}, {}, {}, {}
+		for _, k in ipairs(KINDS3) do
+			local line = itemLines(spectrum(k))[1]
+			items[k], worth[k] = {}, { text = clean(line), value = tonumber(clean(line):match("%d+")) }
+		end
+		for _, s in ipairs(sockets()) do
+			local item = tab.items[s.selItemId or 0]
+			if isSpectrum(item) then res.worn = res.worn + 1 end
+			if tab:IsItemValidForSlot(spectrum("Ruby"), s.slotName) then open[#open + 1] = s end
+			was[s.slotName] = item and not isSpectrum(item) and { name = clean(item.title or item.name), rage = M.describe.rage_lost(s.slotName, spectrum("Ruby")) } or nil
+		end
+		if #open == 0 then fail("This build has no jewel socket on the tree") end
+		res.now.life, res.now.spirit = base.Life, base.Spirit
+		local ids = {}
+		local ok, err = pcall(placing, function(place)
+			-- Three jewels whose kind changes in place: moving one makes PoB work the whole tree out again
+			for i = 1, MOST do lastId = lastId + 1; ids[i] = lastId; tab.items[lastId] = spectrum("Ruby") end
+			for _, k in ipairs(KINDS3) do for i = 1, MOST do local item = spectrum(k); item.id = ids[i]; items[k][i] = item end end
+			for i = 1, MOST do tab.items[ids[i]] = items.Ruby[i] end
+			local plain = {}
+			for _, s in ipairs(sockets()) do plain[s] = isSpectrum(tab.items[s.selItemId or 0]) and 0 or s.selItemId or 0 end
+			local function lay(at, ids)
+				local put = {}
+				for s, id in pairs(plain) do put[#put + 1] = { s, id } end
+				for i, s in ipairs(at) do for _, p in ipairs(put) do if p[1] == s then p[2] = ids and ids[i] or 0 end end end
+				place(put)
+			end
+			local function paint(list) for i, k in ipairs(list) do tab.items[ids[i]] = items[k][i] end end
+			-- With many sockets, those whose jewel is missed least
+			if #open > 6 then
+				local cost = {}
+				for _, s in ipairs(open) do lay({ s }); cost[s] = numbers(many(drawn)); cost[s].name, cost[s].worse = s.slotName, {} end
+				table.sort(open, function(x, y) return order(cost[x], cost[y]) end)
+				for i = #open, 7, -1 do open[i] = nil end
+			end
+			local lists, at, best = {}, {}, {}
+			local function mixes(from, list)
+				if #list > 0 then lists[#lists + 1] = { unpack(list) } end
+				if #list < math.min(MOST, #open) then for k = from, #KINDS3 do list[#list + 1] = KINDS3[k]; mixes(k, list); list[#list] = nil end end
+			end
+			mixes(1, {})
+			-- Every choice of sockets, and in it every mix of that many: which jewel is in which of them changes nothing
+			local function go(from)
+				if #at > 0 then
+					lay(at, ids)
+					for _, list in ipairs(lists) do
+						if #list == #at then
+							paint(list)
+							local stats = many(drawn)
+							local t = numbers(stats)
+							t.name, t.worse, t.life, t.spirit, t.spirit_left, t.fire, t.cold, t.lightning, t.jewels, t.at = "", broken(stats, base), stats.Life, stats.Spirit, stats.SpiritUnreserved, stats.FireResist, stats.ColdResist, stats.LightningResist, array({}), { unpack(at) }
+							for i, s in ipairs(at) do t.jewels[i] = { slot = s.slotName, base = list[i] }; t.name = t.name .. s.slotName end
+							if not best[list] or order(t, best[list]) then best[list] = t end
+						end
+					end
+				end
+				if #at < MOST then for i = from, #open do at[#at + 1] = open[i]; go(i + 1); at[#at] = nil end end
+			end
+			go(1)
+			table.sort(lists, function(x, y) if best[x].name ~= best[y].name then return best[x].name < best[y].name end return table.concat(x) < table.concat(y) end)
+			local laid, lost
+			for _, list in ipairs(lists) do
+				local best = best[list]
+				paint(list)
+				if laid ~= best.name then laid = best.name; lay(best.at, ids); lost = array({}); if #had > 0 then recalc(); lost = affinityLost(had, describeAffinities()) end end
+				best.by_skill, best.gives, best.replaces = bySkill(drawn), array({}), array({})
+				local count, gone = {}, {}
+				for _, k in ipairs(list) do count[k] = (count[k] or 0) + 1 end
+				for _, k in ipairs(KINDS3) do if count[k] then best.gives[#best.gives + 1] = { base = k, jewels = count[k], text = worth[k].text, total = worth[k].value * count[k] * #list } end end
+				for _, j in ipairs(best.jewels) do if was[j.slot] then best.replaces[#best.replaces + 1] = was[j.slot].name; gone[was[j.slot].name] = true end end
+				for _, j in ipairs(best.jewels) do
+					local rage = was[j.slot] and was[j.slot].rage
+					if rage then
+						best.rage_lost = best.rage_lost or array({})
+						local others = array({})
+						for _, n in ipairs(rage.others) do if not gone[n] then others[#others + 1] = n end end
+						best.rage_lost[#best.rage_lost + 1] = { item = rage.item, lines = rage.lines, others = others }
+					end
+				end
+				best.affinity_lost, best.at, best.name = lost, nil, table.concat(list, "+")
+				res.sets[#res.sets + 1] = best
+			end
+		end)
+		for _, id in ipairs(ids) do tab.items[id] = nil end
+		recalc()
+		if not ok then error(err, 0) end
+		table.sort(res.sets, order)
+		return res
+	end
+	-- The mix given and no other Grand Spectrum, as one undo step
+	function M.equip_spectrum(a)
+		need()
+		local had, taken, put = describeAffinities(), {}, {}
+		if #(a.jewels or {}) == 0 or #a.jewels > MOST then fail("Give one to three jewels") end
+		for i, j in ipairs(a.jewels) do
+			local s
+			for _, o in ipairs(sockets()) do if o.slotName == j.slot then s = o end end
+			if not s then fail(tostring(j.slot) .. " is not a jewel socket this build has taken") end
+			if taken[j.slot] then fail(j.slot .. " is named twice") end
+			taken[j.slot], put[i] = true, { s, spectrum(j.base) }
+		end
+		local state = change(function()
+			for _, s in ipairs(sockets()) do if isSpectrum(build.itemsTab.items[s.selItemId or 0]) then s:SetSelItemId(0) end end
+			for _, p in ipairs(put) do build.itemsTab:AddItem(p[2], true); p[1]:SetSelItemId(p[2].id) end
+			build.itemsTab:PopulateSlots()
+		end)
+		state.affinity_lost = affinityLost(had, state.affinities)
+		return state
+	end
+end
 
 function M.version() return { pob = launch.versionNumber } end
 

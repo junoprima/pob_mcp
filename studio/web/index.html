@@ -58,6 +58,10 @@
   <div class="acts" id="slotActs"></div>
   <div class="pair wide"><input id="uq" type="search" placeholder="ค้นหา Unique ด้วยชื่อหรือ mod เช่น maximum Life" aria-label="ค้นหา Unique" autocomplete="off"><div class="seg small" id="uSort" role="radiogroup" aria-label="เรียงตาม"><button data-v="dps">ดาเมจ</button><button data-v="ehp">ความอึด</button></div></div>
   <p id="uNote"></p><div id="uList"></div></dialog>
+<dialog id="lab"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="labTitle" tabindex="-1"></h2>
+  <form id="labPaste" hidden><textarea id="labText" aria-label="ข้อความของ Time-Lost ที่จะประเมิน" placeholder="เจอ Time-Lost ในร้าน วางข้อความที่คัดลอกมา (Ctrl+C ในเกม) เพื่อดูว่าคุ้มไหมก่อนซื้อ"></textarea><button id="labGo">ประเมินเม็ดนี้</button></form>
+  <div class="line" id="labBar"><div class="seg small" id="labGoal" role="radiogroup" aria-label="เรียงตาม"><button data-v="dps">DPS</button><button data-v="ehp">EHP</button></div><input id="labQ" type="search" placeholder="ค้นหา เช่น fire, greater, speed" aria-label="ค้นหาในรายการ" autocomplete="off"></div>
+  <div id="labSkills" role="group" aria-label="เรียงตามสกิล" hidden></div><p id="labNote" role="status"></p><div id="labBody"></div></dialog>
 <dialog id="convert"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="convTitle"></h2>
   <p>บิลด์นี้ใช้ผัง passive ของแพตช์เก่า โหนดบางตัวถูกย้าย แก้ หรือลบไปแล้ว ตัวเลขที่เห็นจึงอาจไม่ตรงกับเกมตอนนี้ การแปลงจะย้ายโหนดเดิมไปผังล่าสุดให้มากที่สุด</p>
   <div id="convBody" aria-live="polite"></div><button id="convGo" class="main">แปลงบิลด์</button></dialog>

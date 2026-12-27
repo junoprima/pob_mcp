@@ -41,12 +41,13 @@ test("the boss is Rare or Unique without a doubt, what follows from another cond
   const burning = one(/the enemy: Burning/); assert.equal(burning.on, true); assert.equal(burning.sure, true);
 });
 test("a build that breaks Armour with Armour Broken not ticked says so when it is loaded", async () => {
-  assert.notEqual(NOT_BROKEN, XML); assert.deepEqual((await state()).config_hints, []);
-  const st = await s.tool("studio_load", { xml: NOT_BROKEN }), [h] = st.config_hints; assert.equal(st.config_hints.length, 1);
+  const armour = (x) => x.config_hints.filter((h) => h.kind === "armour_broken");
+  assert.notEqual(NOT_BROKEN, XML); assert.deepEqual(armour(await state()), []);
+  const st = await s.tool("studio_load", { xml: NOT_BROKEN }), [h] = armour(st); assert.equal(armour(st).length, 1);
   assert.equal(h.id, "conditionEnemyArmourBroken"); assert.equal(h.kind, "armour_broken"); assert.ok(h.ways.includes("Eroding Sands"), h.ways.join()); assert.ok(!h.ways.includes("Exploit Weakness")); assert.ok(h.used_up_by.includes("Exploit Weakness"));
   near(h.before.CombinedDPS, st.stats.CombinedDPS); assert.ok(h.after.CombinedDPS > h.before.CombinedDPS * 1.2);
-  assert.deepEqual((await state()).config_hints.map((x) => x.id), [h.id]);
-  const on = await s.tool("studio_config", { set: { conditionEnemyArmourBroken: true } }); near(on.stats.CombinedDPS, h.after.CombinedDPS); assert.deepEqual(on.config_hints, []);
+  assert.deepEqual(armour(await state()).map((x) => x.id), [h.id]);
+  const on = await s.tool("studio_config", { set: { conditionEnemyArmourBroken: true } }); near(on.stats.CombinedDPS, h.after.CombinedDPS); assert.deepEqual(armour(on), []);
 });
 test("a build that cannot break Armour is left alone", async () => {
   const st = await s.tool("studio_new", { class: "Warrior", level: 50 }); assert.deepEqual(st.config_hints, []);
