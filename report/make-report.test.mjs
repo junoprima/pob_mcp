@@ -16,3 +16,4 @@ test("a build with several trees gives the active one", () => {
   assert.deepEqual(activeTree(xml), { allocated: [3], tree_version: "1_0" });
   assert.throws(() => render({ title: "x" }, tree), /needs "stats"/);
 });
+test("a finger on the map can still scroll the page", () => assert.match(render({ title: "x", stats: [], steps: [], allocated: [1] }, tree), /#tree\{[^}]*touch-action:pan-y/));

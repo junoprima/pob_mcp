@@ -36,10 +36,23 @@ async function run(text, f) {
   try { const done = await f(); clearTimeout(t); say(done); } catch (e) { clearTimeout(t); say(e.message, "bad"); }
   busy = false; setTimeout(() => mine--, 400);
 }
+// One choice of several: tabs in a tablist, radio buttons elsewhere. Arrow keys move the choice
 function seg(id, value) {
-  const all = [...$(id).children], set = (v) => { for (const b of all) { b.setAttribute("role", "radio"); b.setAttribute("aria-checked", b.dataset.v === v); } $(id).value = v; };
-  all.forEach((b) => b.onclick = () => set(b.dataset.v)); set(value);
+  const box = $(id), all = [...box.children], [role, on] = box.getAttribute("role") === "tablist" ? ["tab", "aria-selected"] : ["radio", "aria-checked"];
+  const set = (v) => { for (const b of all) { b.setAttribute("role", role); b.setAttribute(on, b.dataset.v === v); b.tabIndex = b.dataset.v === v ? 0 : -1; } box.value = v; };
+  all.forEach((b, i) => { b.onclick = () => set(b.dataset.v); b.onkeydown = (e) => { const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!by) return; e.preventDefault(); const to = all[(i + by + all.length) % all.length]; to.focus(); to.click(); }; }); set(value);
 }
+// Call before rebuilding what is in a box, and call the result after: the keyboard stays on the same control, or on what took its place
+function holdFocus(box) {
+  const a = document.activeElement; if (a === box || !box.contains(a)) return () => {};
+  const seen = (e) => e.isConnected && e.offsetParent && !e.disabled && e.tabIndex >= 0, all = () => [...box.querySelectorAll("button,input,select,textarea,summary")].filter(seen), name = (e) => e.getAttribute("aria-label") || e.textContent;
+  const at = Math.max(0, all().indexOf(a)), was = name(a);
+  return () => {
+    if (seen(a)) return a.focus({ preventScroll: true });
+    const now = all(), same = now.map((e, i) => [e, Math.abs(i - at)]).filter(([e]) => name(e) === was).sort((x, y) => x[1] - y[1])[0]; (same?.[0] || now[Math.min(at, now.length - 1)])?.focus({ preventScroll: true });
+  };
+}
+const keep = (box, rebuild) => { const back = holdFocus(box); rebuild(); back(); };
 
 // ---------- artwork: atlases made by the server from PoB's own files
 const atlas = new Map();
@@ -114,7 +127,7 @@ const world = (px, py) => { const s = size(); return { x: (px - s.cx) / view.k +
 const screen = (n) => { const s = size(); return { x: (n.x - view.x) * view.k + s.cx, y: (n.y - view.y) * view.k + s.cy }; };
 const clampK = (k) => Math.min(1.3, Math.max(.014, k));
 function fly(x, y, k) { if (calm) { view = { x, y, k: clampK(k) }; move = null; } else move = { fly: 1, x, y, k: clampK(k), from: { ...view }, t: performance.now() }; draw(); }
-function frame(list, pad = 900, most = .4) {
+function frame(list, pad = 900, most = .4) { if (held) unpin();
   if (!list.length) return;
   const xs = list.map((n) => n.x), ys = list.map((n) => n.y), a = Math.min(...xs) - pad, b = Math.max(...xs) + pad, c = Math.min(...ys) - pad, d = Math.max(...ys) + pad, s = size();
   fly((a + b) / 2, (c + d) / 2, Math.min(most, s.cx * 2 / (b - a), (s.h - 150) / (d - c)));
@@ -189,7 +202,7 @@ function paintMini(tl, br) {
   if (!mini) { mini = new OffscreenCanvas(340, 340); const c = mini.getContext("2d"); c.translate(170, 170); for (const n of nodes.values()) if (!n.asc) { const on = have.has(n.id), r = on ? 2.3 : n.type === "Normal" ? .65 : 1.1; c.fillStyle = on ? GOLD : add.has(n.id) ? ADD : "#4d5860"; c.fillRect(n.x * MS - r, n.y * MS - r, r * 2, r * 2); } }
   mg.clearRect(0, 0, 340, 340); mg.drawImage(mini, 0, 0); mg.strokeStyle = "#fff1c9"; mg.lineWidth = 2; mg.strokeRect(170 + tl.x * MS, 170 + tl.y * MS, (br.x - tl.x) * MS, (br.y - tl.y) * MS);
 }
-M.onpointerdown = M.onpointermove = (e) => { if (!e.buttons) return; const r = M.getBoundingClientRect(); move = null; view.x = ((e.clientX - r.left) / r.width * 340 - 170) / MS; view.y = ((e.clientY - r.top) / r.height * 340 - 170) / MS; draw(); };
+M.onpointerdown = M.onpointermove = (e) => { if (!e.buttons) return; if (hover) tip(null); const r = M.getBoundingClientRect(); move = null; view.x = ((e.clientX - r.left) / r.width * 340 - 170) / MS; view.y = ((e.clientY - r.top) / r.height * 340 - 170) / MS; draw(); };
 
 // ---------- numbers
 const RES = [["Fire", "FireResist"], ["Cold", "ColdResist"], ["Lightning", "LightningResist"], ["Chaos", "ChaosResist"]];
@@ -241,14 +254,15 @@ function show(old) {
   const before = have, was = old?.stats, now = performance.now(); have = new Set(S.nodes); add = new Set(plan?.add || []); rem = new Set(plan?.remove || []); quiet = mini = null; path = new Set();
   const same = old?.open && old.tree === S.tree && old.class === S.class, fresh = same ? [...have].filter((i) => !before.has(i)) : [], lost = same ? [...before].filter((i) => !have.has(i)) : [];
   if (!calm) { let t = now; const waves = order(fresh, before), gap = Math.min(110, 1600 / Math.max(1, waves.length)); for (const w of waves) { for (const i of w) born.set(i, t); t += gap; } for (const i of lost) gone.set(i, now); }
-  $("title").textContent = S.name; const p = S.points, asc = S.ascendancy && S.ascendancy !== "None" ? S.ascendancy : "";
+  $("title").textContent = $("title").title = S.name; const p = S.points, asc = S.ascendancy && S.ascendancy !== "None" ? S.ascendancy : "";
   $("sub").textContent = `${asc || S.class} เลเวล ${S.level} · ${p.used}/${p.at_level} แต้ม · asc ${p.ascendancy}/8${p.used > p.at_level ? " · แต้มเกินเลเวล" : ""}`; $("sub").classList.toggle("down", p.used > p.at_level);
   const dot = (v) => v.replace("_", "."), aged = S.tree !== S.latest_tree; $("data").textContent = `Tree ${dot(S.tree)} · PoB ${S.pob}`; $("data").hidden = aged; $("oldTree").hidden = !aged; $("oldTree").textContent = `Tree เก่า ${dot(S.tree)} · แปลงเป็น ${dot(S.latest_tree)}`;
   $("pts").setAttribute("aria-label", `ใช้ ${p.used} จากราว ${p.at_level} แต้ม`); $("pts").firstChild.style.width = Math.min(100, p.used / p.at_level * 100) + "%";
   const c = art.classes.find((c) => c.name === S.class), face = c && single(c.ascendancies.find((a) => a.name === asc)?.background.image || c.background.image, 3); if (face && $("face").getAttribute("src") !== face) $("face").src = face;
   $("asc").disabled = !asc; $("undo").disabled = !S.undo; $("skillbox").hidden = !S.skills.length;
+  if (held) keep(HOME, () => tip(nodes.get(held.id), pinAt, true)); else if (hover) tip(null);
   $("skill").replaceChildren(...S.skills.map((s, i) => el("option", { value: i + 1, textContent: s || "กลุ่ม " + (i + 1) }))); $("skill").value = S.main_skill;
-  const planned = $("plan").hidden && plan; showStats(was); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   if (!mine && same && (fresh.length || lost.length)) { say(`agent ${fresh.length ? "อัป " + fresh.length + " โหนด" : ""}${fresh.length && lost.length ? " และ" : ""}${lost.length ? "ถอด " + lost.length + " โหนด" : ""} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); frame([...fresh, ...lost].map((i) => nodes.get(i)).filter(Boolean), 1100, .22); }
   else if (!mine && same) { const what = agentDid(old); if (what) say(`agent ${what} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); }
   if (plan?.add?.length) frame([...add, ...rem].map((i) => nodes.get(i)).filter(Boolean), 1000, .24);
@@ -266,42 +280,61 @@ async function follow() {
 
 // ---------- pointing
 const hit = (e) => { const r = C.getBoundingClientRect(), p = world(e.clientX - r.left, e.clientY - r.top); let best = null, bd = 1 / 0; for (const n of nodes.values()) { if (!shown(n) || isStart(n)) continue; const d = Math.hypot(n.x - p.x, n.y - p.y); if (d < Math.max(FRAME(n), 9 / view.k) && d < bd) { bd = d; best = n; } } return best; };
-let tipT, tipN = 0;
-function tip(n, e) {
-  clearTimeout(tipT); const my = ++tipN, T = $("tip"); hover = n; C.classList.toggle("node", !!n); path = new Set(); draw(); if (!n) { T.hidden = true; return; }
+let tipT, tipN = 0, held = null, pinAt = null, pinBack = C; // held: the node whose info stays open, with a button, for fingers and keys
+const HOME = document.querySelector("main");
+function tip(n, e, stay = false) {
+  clearTimeout(tipT); const my = ++tipN, T = $("tip"); hover = n; held = n && stay ? n : null; pinAt = e; C.classList.toggle("node", !!n); path = new Set(); draw(); if (!n) { T.hidden = true; return; }
   const on = have.has(n.id), way = on ? [n.id] : reach(n.id); pathCut = on; path = new Set(way || []);
-  const foot = el("footer", {}, el("small", { textContent: "กำลังคำนวณ…" })), set = S.weapon_sets[n.id];
-  if (T.className !== "glass") { T.className = "glass"; document.body.append(T); } delete T.dataset.rarity;
-  T.replaceChildren(el("header", {}, el("b", { textContent: S.attributes[n.id] || n.name }), el("small", { textContent: (n.asc || { Normal: "โหนดเล็ก", Socket: "ช่อง Jewel" }[n.type] || n.type) + (on ? " · มีอยู่แล้ว" : way ? ` · ใช้ ${way.length} แต้ม` : "") + (set ? ` · weapon set ${set}` : "") })), ...n.stats.map((s) => el("p", { textContent: s })), foot);
-  T.hidden = false;
-  const place = () => { const w = T.offsetWidth, h = T.offsetHeight, right = innerWidth > 820 ? innerWidth - 376 : innerWidth; T.style.left = Math.max(8, e.clientX + 22 + w > right ? e.clientX - w - 22 : e.clientX + 22) + "px"; T.style.top = Math.max(8, Math.min(e.clientY - 20, innerHeight - h - 8)) + "px"; }; place();
-  tipT = setTimeout(async () => {
-    if (busy) return;
-    try { const v = await call("try", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value }); if (my !== tipN) return; const ids = on ? v.removed : v.added; path = new Set(ids); foot.replaceChildren(el("small", { textContent: `คลิกเพื่อ${on ? "ถอด" : "อัป"} ${ids.length} โหนด` }), deltas(v.before, v.after)); }
-    catch (x) { if (my !== tipN) return; foot.replaceChildren(el("small", { textContent: x.message })); }
+  const info = el("div", {}, el("small", { textContent: "กำลังคำนวณ…" })), set = S.weapon_sets[n.id], name = S.attributes[n.id] || n.name, what = (n.asc || { Normal: "โหนดเล็ก", Socket: "ช่อง Jewel" }[n.type] || n.type) + (on ? " · มีอยู่แล้ว" : way ? ` · ใช้ ${way.length} แต้ม` : "") + (set ? ` · weapon set ${set}` : "");
+  const does = (k) => `${on ? "ถอด" : "อัป"} ${k} โหนด`, go = stay && way && el("button", { className: "main", textContent: on ? "ถอดโหนดนี้" : does(way.length), onclick: (x) => { unpin(x.detail ? C : pinBack); take(n); } });
+  if (T.parentNode !== HOME) HOME.append(T); T.className = "glass" + (stay ? " stay" : ""); delete T.dataset.rarity;
+  T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: name }), el("small", { textContent: what })), ...n.stats.map((s) => el("p", { textContent: s })), el("footer", {}, info, ...(stay ? [el("div", { className: "pair" }, go || el("span"), el("button", { textContent: "ปิด", onclick: (x) => unpin(x.detail ? C : pinBack) }))] : [])));
+  T.hidden = false; if (stay) $("heard").textContent = [name, what, ...n.stats].join(" · ");
+  const place = () => {
+    const w = T.offsetWidth, h = T.offsetHeight, W = document.documentElement.clientWidth, right = innerWidth > 820 ? W - 376 : W; let x = e.clientX + 22 + w > right ? e.clientX - w - 22 : e.clientX + 22, y = e.clientY - 20;
+    if (stay && innerWidth <= 820) { x = Math.min(e.clientX - w / 2, W - w - 8); y = e.clientY + 30 + h < innerHeight - 8 ? e.clientY + 30 : e.clientY - 30 - h; }
+    T.style.left = Math.max(8, x) + "px"; T.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + "px";
+  }; place();
+  const count = async () => {
+    if (busy) { if (stay) tipT = setTimeout(count, 170); return; }
+    try { const v = await call("try", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value }); if (my !== tipN) return; const ids = on ? v.removed : v.added; path = new Set(ids); if (go) go.textContent = does(ids.length); info.replaceChildren(...(stay ? [] : [el("small", { textContent: "คลิกเพื่อ" + does(ids.length) })]), deltas(v.before, v.after)); }
+    catch (x) { if (my !== tipN) return; info.replaceChildren(el("small", { textContent: x.message })); }
     place(); draw();
-  }, 170);
+  }; tipT = setTimeout(count, 170);
 }
+function unpin(to = pinBack) { if ($("tip").contains(document.activeElement)) to.focus({ preventScroll: true }); tip(null); }
+function take(n) {
+  const on = have.has(n.id);
+  run("กำลังคำนวณ…", async () => { const r = await call("change", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value }); return `${on ? "ถอด " + r.removed.length : "อัป " + r.added.length} โหนด · DPS ${fmt(r.before.CombinedDPS)} → ${fmt(r.stats.CombinedDPS)}`; });
+}
+// Goes to a node and opens its info, for search and the arrow keys
+function visit(n, back) { const r = C.getBoundingClientRect(), s = size(); spot = n.id; pinBack = back; fly(n.x, n.y, Math.max(view.k, .25)); tip(n, { clientX: r.left + s.cx, clientY: r.top + s.cy }, true); }
+C.onkeydown = (e) => {
+  const d = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[e.key], from = nodes.get(spot);
+  if (e.key === "Enter" && held) { const n = held; tip(null); return take(n); } if (!d) return; e.preventDefault();
+  let best = null, bd = 1 / 0; for (const n of nodes.values()) { if (!shown(n) || isStart(n) || n === from) continue; const x = n.x - (from || view).x, y = n.y - (from || view).y, along = x * d[0] + y * d[1], score = from ? along + 2 * Math.abs(x * d[1] + y * d[0]) : Math.hypot(x, y); if ((!from || along > 1) && score < bd) { bd = score; best = n; } }
+  if (best) visit(best, C);
+};
 const fingers = new Map(); let drag = null, moved = false, pinch = 0;
-C.onpointerdown = (e) => { fingers.set(e.pointerId, e); C.setPointerCapture(e.pointerId); if (fingers.size === 1) { drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; moved = false; } else { moved = true; const [a, b] = [...fingers.values()]; pinch = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } };
+C.onpointerdown = (e) => { fingers.set(e.pointerId, e); C.setPointerCapture(e.pointerId); if (fingers.size === 1) { drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; moved = false; } else { moved = true; if (hover) tip(null); const [a, b] = [...fingers.values()]; pinch = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); } };
 C.onpointermove = (e) => {
   if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e);
   if (fingers.size > 1) { const [a, b] = [...fingers.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), r = C.getBoundingClientRect(), x = (a.clientX + b.clientX) / 2 - r.left, y = (a.clientY + b.clientY) / 2 - r.top, p = world(x, y); view.k = clampK(view.k * d / (pinch || d)); pinch = d; pin(p, x, y); move = drag = null; draw(); return; }
   if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!moved && Math.hypot(dx, dy) > 4) { moved = true; move = null; drag.vx = view.x; drag.vy = view.y; if (hover) tip(null); C.classList.add("drag"); } if (moved) { view.x = drag.vx - dx / view.k; view.y = drag.vy - dy / view.k; draw(); } return; }
-  const n = hit(e); if (n !== hover) tip(n, e);
+  const n = hit(e); if (n !== hover && (n || !held)) tip(n, e);
 };
 const lift = (e) => { fingers.delete(e.pointerId); C.classList.remove("drag"); const was = drag; drag = null; return was && !moved; };
 C.onpointerup = (e) => {
-  if (!lift(e)) return; const n = hit(e); if (!n) return; tip(null); const on = have.has(n.id);
-  run("กำลังคำนวณ…", async () => { const r = await call("change", { [on ? "remove" : "add"]: [n.id], attribute: $("attr").value }); return `${on ? "ถอด " + r.removed.length : "อัป " + r.added.length} โหนด · DPS ${fmt(r.before.CombinedDPS)} → ${fmt(r.stats.CombinedDPS)}`; });
+  if (!lift(e)) return; const n = hit(e), mouse = e.pointerType === "mouse"; if (!n || mouse) tip(null); if (!n) return;
+  if (mouse) take(n); else { pinBack = C; tip(n, { clientX: e.clientX, clientY: e.clientY }, true); } // a finger cannot hover: read first, then the button
 };
-C.onpointercancel = lift; C.onpointerleave = () => { if (!drag) tip(null); };
+C.onpointercancel = lift; C.onpointerleave = () => { if (!drag && !held) tip(null); };
 C.addEventListener("wheel", (e) => { e.preventDefault(); if (hover) tip(null); const r = C.getBoundingClientRect(); zoom(e.clientX - r.left, e.clientY - r.top, Math.exp(-Math.sign(e.deltaY) * Math.min(120, Math.abs(e.deltaY) * (e.deltaMode ? 33 : 1)) * .0022)); }, { passive: false });
 new ResizeObserver(draw).observe(C);
 
 // ---------- controls
 $("q").oninput = () => { const q = $("q").value.trim().toLowerCase(); found = q.length > 1 ? [...nodes.values()].filter((n) => shown(n) && !isStart(n) && (n.name + "\n" + n.stats.join("\n")).toLowerCase().includes(q)) : []; foundSet = new Set(found.map((n) => n.id)); foundAt = -1; $("count").textContent = q.length > 1 ? found.length : ""; draw(); };
-$("find").onsubmit = (e) => { e.preventDefault(); if (!found.length) return; if (foundAt < 0) { const p = { ...view }; found.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)); } foundAt = (foundAt + 1) % found.length; const n = found[foundAt]; spot = n.id; $("count").textContent = `${foundAt + 1}/${found.length}`; fly(n.x, n.y, Math.max(view.k, .25)); };
+$("find").onsubmit = (e) => { e.preventDefault(); if (!found.length) return; if (foundAt < 0) { const p = { ...view }; found.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)); } foundAt = (foundAt + 1) % found.length; const n = found[foundAt]; $("count").textContent = `${foundAt + 1}/${found.length}`; visit(n, $("q")); };
 $("fit").onclick = fit; $("asc").onclick = () => frame([...nodes.values()].filter((n) => n.asc === S.ascendancy), 350);
 const undo = () => S?.undo && run("กำลังย้อน…", async () => { await call("undo"); }); $("undo").onclick = undo;
 $("skill").onchange = () => run("กำลังคำนวณ…", async () => { await call("main_skill", { group: +$("skill").value }); });
@@ -356,12 +389,12 @@ function showGems() {
     g.gems.forEach((x, k) => {
       const num = (key, max) => { const e = el("input", { type: "number", min: key === "level" ? 1 : 0, max, value: x[key] ?? 0, title: key === "level" ? "เลเวลเจม" : "Quality" }); e.setAttribute("aria-label", `${key === "level" ? "เลเวล" : "Quality"} ${x.name}`); e.onchange = () => e.value !== "" && run("กำลังคำนวณ…", async () => { await call("gem", { group: n, index: k + 1, [key]: Math.round(+e.value) }); }); return e; };
       const acts = el("span", { className: "acts" });
-      if (x.support) acts.append(el("button", { className: "icon", textContent: "เปลี่ยน", onclick: () => suggest(n, k + 1, x.name) }));
+      if (x.support) acts.append(el("button", { className: "icon", textContent: "เปลี่ยน", ariaLabel: "เปลี่ยน " + x.name, onclick: () => suggest(n, k + 1, x.name) }));
       if (!g.source) acts.append(el("button", { className: "icon", textContent: "✕", ariaLabel: "ถอด " + x.name, onclick: () => run("กำลังคำนวณ…", async () => { await call("gem", { group: n, index: k + 1, remove: true }); }) }));
       box.append(el("div", { className: `gem ${x.support ? "sup" : "skill"}${x.enabled ? "" : " off"}`, title: x.text || "" }, stone(x.color), el("b", { textContent: x.name }), x.support || g.source ? el("span") : el("span", {}, num("level", 40), " ", num("quality", 100)), acts));
     });
     const foot = el("div", { className: "line" }, el("small", { textContent: g.source ? "มาจากไอเทมหรืออาวุธ" : `ซัพพอร์ต ${sup}/5` }));
-    if (!g.source) { const w = el("select", { title: "ใช้กับอาวุธชุดไหน", onchange: () => run("กำลังคำนวณ…", async () => { try { await call("gem", { group: n, weapon_set: +w.value }); } catch (e) { showGems(); throw e; } }) }, el("option", { value: 0, textContent: "ทุกชุด" }), ...Array.from({ length: S.weapon_set_count }, (_, k) => el("option", { value: k + 1, textContent: "ชุด " + ROMAN[k + 1] }))); w.setAttribute("aria-label", "ชุดอาวุธของสกิลนี้"); w.value = g.sets.length === 1 ? g.sets[0] : 0; foot.append(w); }
+    if (!g.source) { const w = el("select", { title: "ใช้กับอาวุธชุดไหน", onchange: () => run("กำลังคำนวณ…", async () => { try { await call("gem", { group: n, weapon_set: +w.value }); } catch (e) { keep($("groups"), showGems); throw e; } }) }, el("option", { value: 0, textContent: "ทุกชุด" }), ...Array.from({ length: S.weapon_set_count }, (_, k) => el("option", { value: k + 1, textContent: "ชุด " + ROMAN[k + 1] }))); w.setAttribute("aria-label", "ชุดอาวุธของสกิลนี้"); w.value = g.sets.length === 1 ? g.sets[0] : 0; foot.append(w); }
     const right = el("span", { className: "acts" }); if (!main) right.append(el("button", { className: "icon", textContent: "ตั้งเป็นสกิลหลัก", onclick: () => run("กำลังคำนวณ…", async () => { await call("main_skill", { group: n }); }) }));
     if (!g.source && sup < 5) right.append(el("button", { textContent: "หาซัพพอร์ต", onclick: () => suggest(n) })); foot.append(right); box.append(foot); return box;
   }));
@@ -412,16 +445,16 @@ const slotName = (slot) => plain(slot) + (/ Swap$/.test(slot) ? " (ชุด II)
 let itemTipN = 0, seenSets = new Map();
 const tips = new Map(); // forgotten whenever the build changes
 function tipBeside(target, fill) {
-  const T = $("tip"); clearTimeout(tipT); tipN++; hover = null; (target.closest("dialog") || document.body).append(T); T.className = "glass item"; fill(T); T.hidden = false;
+  const T = $("tip"); clearTimeout(tipT); tipN++; hover = held = null; (target.closest("dialog") || HOME).append(T); T.className = "glass item"; fill(T); T.hidden = false;
   const r = target.getBoundingClientRect(), w = T.offsetWidth, h = T.offsetHeight, edge = innerWidth > 820 && target.closest("#side") ? $("side").getBoundingClientRect().left : r.left, left = edge - w - 12;
-  T.style.left = (left > 6 ? left : Math.min(innerWidth - w - 6, r.right + 12)) + "px"; T.style.top = Math.max(6, Math.min(r.top - 20, innerHeight - h - 6)) + "px";
+  T.style.left = (left > 6 ? left : Math.max(6, Math.min(document.documentElement.clientWidth - w - 6, r.right + 12))) + "px"; T.style.top = Math.max(6, Math.min(r.top - 20, innerHeight - h - 6)) + "px";
 }
-function tipAway() { itemTipN++; const T = $("tip"); T.hidden = true; if (T.classList.contains("item")) { T.className = "glass"; document.body.append(T); } }
+function tipAway() { itemTipN++; const T = $("tip"); if (T.classList.contains("item")) { T.hidden = true; T.className = "glass"; HOME.append(T); } }
 function itemTip(target, item, args, foot) {
   const my = ++itemTipN, key = JSON.stringify(args), draw = (tipData) => tipBeside(target, (T) => {
     const lines = tipData?.lines || [`^7${item.name}`, `^8${item.base || ""}`], at = lines.indexOf("");
     T.dataset.rarity = item.rarity || "UNIQUE";
-    const head = el("header", {}, ...lines.slice(0, at < 0 ? lines.length : at).map((l) => coloured(l, "b"))), body = el("div", { className: "body" });
+    const head = el("div", { className: "head" }, ...lines.slice(0, at < 0 ? lines.length : at).map((l) => coloured(l, "b"))), body = el("div", { className: "body" });
     if (at >= 0) for (const l of lines.slice(at + 1)) body.append(l ? coloured(l) : el("hr"));
     const last = foot || (tipData?.without && el("footer", {}, el("small", { textContent: "ถ้าถอดชิ้นนี้ออก" }), deltas(tipData.now, tipData.without)));
     T.replaceChildren(head, body, ...(last ? [last] : []));
@@ -429,12 +462,12 @@ function itemTip(target, item, args, foot) {
   draw(tips.get(key)); if (tips.has(key) || busy) return;
   call("item_tip", args).then((v) => { tips.set(key, v); if (my === itemTipN && target.isConnected) draw(v); }).catch(() => {});
 }
-const hoverable = (e, show) => { e.onpointerenter = e.onfocus = show; e.onpointerleave = e.onblur = tipAway; return e; };
+const hoverable = (e, show) => { e.onpointerenter = show; e.onfocus = () => e.matches(":focus-visible") && show(); e.onpointerleave = e.onblur = tipAway; return e; };
 function cell(i) {
   const p = plain(i.slot), label = i.label === "Jewel" ? "Jewel" : slotName(i.slot), kind = i.type || EMPTY[p] || p.replace(/ \d+$/, "");
   const b = el("button", { className: "cell " + (i.name ? "has " + i.rarity : "none"), onclick: () => { tipAway(); openSlot(i); } }, i.name ? picture(i) : art24(kind)); b.setAttribute("aria-label", i.name ? `${label}: ${i.name}` : `${label}: ว่าง กดเพื่อเลือกของ`);
   const at = PLACE[p]; if (at) { b.style.gridArea = `${at[1] + 1}/${at[0]}/span ${at[3]}/span ${at[2]}`; if (at[2] > 1 && at[3] > 1 && i.name) b.append(el("small", { textContent: i.name })); }
-  return hoverable(b, () => i.name ? itemTip(b, i, { slot: i.slot }) : tipBeside(b, (T) => { delete T.dataset.rarity; T.replaceChildren(el("header", {}, el("b", { textContent: label }), el("small", { textContent: "ว่าง กดเพื่อดูว่าใส่อะไรดี" }))); }));
+  return hoverable(b, () => i.name ? itemTip(b, i, { slot: i.slot }) : tipBeside(b, (T) => { delete T.dataset.rarity; T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: label }), el("small", { textContent: "ว่าง กดเพื่อดูว่าใส่อะไรดี" }))); }));
 }
 function showItems(old) {
   tips.clear(); tipAway();
@@ -475,7 +508,7 @@ function findUniques() {
   }).catch((e) => { if (my === uN) $("uNote").textContent = e.message; });
 }
 // ---------- the bench: make an item, or change one; only "ใส่" touches the build
-let D = null, craftSlot = "", pickRun = 0, pickRows = [], pickMake = null, craftN = 0;
+let D = null, craftSlot = "", pickRun = 0, pickRows = [], pickMake = null, craftN = 0, benchBack = null;
 async function edit(args) {
   const my = ++craftN; $("craft").classList.add("wait");
   try { const v = await call("edit_item", { slot: craftSlot, ...(D && !args.base ? { text: D.text } : {}), ...args }); if (my === craftN) { D = v; showCraft(); } }
@@ -483,11 +516,11 @@ async function edit(args) {
   finally { if (my === craftN) $("craft").classList.remove("wait"); }
 }
 function openCraft(slot, args) {
-  D = null; craftSlot = slot; $("craftTitle").textContent = `แต่งไอเทม · ${slotName(slot)}`; $("craftCard").replaceChildren(); $("craftRows").replaceChildren(); $("craft").showModal();
+  D = benchBack = null; craftSlot = slot; $("craftTitle").textContent = `แต่งไอเทม · ${slotName(slot)}`; $("craftCard").replaceChildren(); $("craftRows").replaceChildren(); $("craft").showModal();
   if (args) { bench(); edit(args); } else pickBase();
 }
-function bench() { pickRun++; $("picker").hidden = true; $("bench").hidden = false; tipAway(); }
-function picker(title, note, back) { tipAway(); $("bench").hidden = true; $("picker").hidden = false; $("pickTitle").textContent = title; $("pickNote").textContent = note; $("pickList").replaceChildren(); $("pickQ").value = ""; $("pickBack").onclick = back || bench; pickRows = []; return ++pickRun; }
+function bench() { pickRun++; $("picker").hidden = true; $("bench").hidden = false; tipAway(); benchBack?.(); benchBack = null; if (!document.activeElement.offsetParent) $("craftTitle").focus(); }
+function picker(title, note, back) { tipAway(); if (!$("bench").hidden) benchBack = holdFocus($("bench")); $("bench").hidden = true; $("picker").hidden = false; $("pickTitle").focus(); $("pickTitle").textContent = title; $("pickNote").textContent = note; $("pickList").replaceChildren(); $("pickQ").value = ""; $("pickBack").onclick = back || bench; pickRows = []; return ++pickRun; }
 function drawPicks() {
   const q = $("pickQ").value.trim().toLowerCase(), by = $("pickSort").value, hits = pickRows.filter((r) => `${r.name} ${r.text || ""} ${r.kind || ""}`.toLowerCase().includes(q));
   if (pickRows[0]?.dps != null) hits.sort((a, b) => b[by] - a[by] || b.dps - a.dps || b.ehp - a.ehp);
@@ -515,9 +548,10 @@ function rowOf(text, onpick, clear, extra) {
   const r = el("div", { className: "modrow" }, el(onpick ? "button" : "span", { className: text ? "mod" : "mod add", textContent: text || "+ เลือก", ...(onpick ? { onclick: onpick } : {}) }), clear ? el("button", { className: "icon", textContent: "✕", ariaLabel: "เอาออก " + text, onclick: clear }) : ""); if (extra) r.append(extra); return r;
 }
 const roll = (value, label, set) => { const o = el("output", { textContent: value + "%" }), e = el("input", { type: "range", min: 0, max: 100, step: 5, value, oninput: () => o.textContent = e.value + "%", onchange: () => set(+e.value) }); e.setAttribute("aria-label", "ค่า roll " + label); return el("label", { className: "roll" }, el("small", { textContent: "roll" }), e, o); };
-function showCraft() {
+function showCraft() { keep($("craft"), drawCraft); }
+function drawCraft() {
   const d = D, at = d.lines.indexOf(""), card = el("div", { className: "itemcard" }); card.dataset.rarity = d.rarity;
-  card.append(el("header", {}, ...d.lines.slice(0, at < 0 ? d.lines.length : at).map((l) => coloured(l, "b"))), el("div", { className: "body" }, ...(at < 0 ? [] : d.lines.slice(at + 1).map((l) => l ? coloured(l) : el("hr")))));
+  card.append(el("div", { className: "head" }, ...d.lines.slice(0, at < 0 ? d.lines.length : at).map((l) => coloured(l, "b"))), el("div", { className: "body" }, ...(at < 0 ? [] : d.lines.slice(at + 1).map((l) => l ? coloured(l) : el("hr")))));
   const worn = S.items.find((i) => i.slot === craftSlot);
   $("craftCard").replaceChildren(el("div", { className: "bigpic" }, picture(d)), card, el("div", { className: "effect" }, el("small", { textContent: worn?.name ? `ถ้าใส่แทน ${worn.name}` : "ถ้าใส่ช่องนี้" }), deltas(d.before, d.after)), ...(d.worse.length ? [el("small", { className: "down", textContent: "แย่ลงกว่าเดิม: " + d.worse.join(", ") })] : []),
     el("button", { className: "main", textContent: "ใส่ช่อง " + slotName(craftSlot), onclick: () => { const { text, name } = d; $("craft").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { text, slot: craftSlot }); return `ใส่ ${name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}`; }); } }));
@@ -593,10 +627,10 @@ showAgents();
 
 // ---------- tabs and saving
 seg("tab", "tree");
-function showTab() { const v = $("tab").value; $("side").classList.toggle("gear", v === "items"); for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== v || (s.id === "plan" && !plan); for (const b of $("tab").children) { b.setAttribute("role", "tab"); b.setAttribute("aria-selected", b.dataset.v === v); } if (v === "gems" && !skillNames) { skillNames = true; call("gem_names").then((l) => $("skills").append(...l.map((n) => el("option", { value: n })))).catch(() => skillNames = false); } }
+function showTab() { const v = $("tab").value; $("side").classList.toggle("gear", v === "items"); for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== v || (s.id === "plan" && !plan); if (v === "gems" && !skillNames) { skillNames = true; call("gem_names").then((l) => $("skills").append(...l.map((n) => el("option", { value: n })))).catch(() => skillNames = false); } }
 for (const b of $("tab").children) b.addEventListener("click", showTab);
 $("save").onclick = () => { $("saveName").value = S.name; $("saveBox").showModal(); $("saveName").select(); };
 $("saveForm").onsubmit = (e) => { e.preventDefault(); $("saveBox").close(); run("กำลังเซฟ…", async () => `เซฟเป็น ${(await call("save", { name: $("saveName").value })).saved} แล้ว`); };
 $("load").onclick = () => { const t = $("code").value.trim(); if (!t) return $("code").focus(); $("open").close(); first = true; run("กำลังเปิดบิลด์…", async () => { await call("load", t.startsWith("<") ? { xml: t } : { code: t }); $("code").value = ""; }); };
-addEventListener("keydown", (e) => { const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== "range"; if (e.key === "Escape" && e.target === $("q")) { $("q").value = ""; $("q").oninput(); spot = null; $("q").blur(); } if (typing || document.querySelector("dialog[open]")) return; if (e.key === "/") { e.preventDefault(); $("q").focus(); } else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") { e.preventDefault(); undo(); } else if (e.code === "KeyF" && !e.ctrlKey && !e.metaKey) fit(); });
+addEventListener("keydown", (e) => { const typing = /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && e.target.type !== "range"; if (e.key === "Escape" && held) { unpin(); return; } if (e.key === "Escape" && e.target === $("q")) { $("q").value = ""; $("q").oninput(); spot = null; $("q").blur(); } if (typing || document.querySelector("dialog[open]")) return; if (e.key === "/") { e.preventDefault(); $("q").focus(); } else if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ") { e.preventDefault(); undo(); } else if (e.code === "KeyF" && !e.ctrlKey && !e.metaKey) fit(); });
 follow();
