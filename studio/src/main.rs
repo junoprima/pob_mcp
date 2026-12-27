@@ -103,6 +103,13 @@ impl App {
             "save" => {
                 let xml = self.engine.call("export", Value::Null).await?;
                 let name = self.store.save(args["name"].as_str().unwrap_or("build"), xml["xml"].as_str().unwrap_or(""))?;
+                // The page goes by the new name; a plan shown there stays
+                let state = self.engine.call("rename", json!({"name": name})).await?;
+                self.store.keep_session(&json!({"name": name, "xml": xml["xml"]}));
+                self.view.send_modify(|v| {
+                    v.rev += 1;
+                    v.state = state;
+                });
                 Ok(json!({"saved": name}))
             }
             _ => Err(format!("Unknown function {name}")),

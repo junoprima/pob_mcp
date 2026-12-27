@@ -282,19 +282,31 @@ function showAttrs() {
   keep(box, () => box.replaceChildren(el("div", { className: "line" }, el("span", { textContent: "โหนด Attribute ที่เลือกไว้" })), el("div", { className: "chips" }, ...ATTRS.map(([k, short, name]) => el("button", { title: `ดูโหนดที่เลือก ${name}`, onclick: see(ids(name)) }, short + " ", el("b", { textContent: c[k] }))), ...(c.unset.length ? [el("button", { className: "unset", title: "ดูโหนดที่ยังไม่ได้เลือก", onclick: see(c.unset) }, "ยังไม่ระบุ ", el("b", { textContent: c.unset.length }))] : [])),
     ...(c.unset.length ? [el("small", { textContent: `${c.unset.length} โหนดนี้ในโค้ดไม่ได้บอกว่าเลือกอะไร PoB จึงไม่นับ ถ้ารู้ว่าในเกมเลือกอะไรไว้ ตั้งที่นี่ได้ หรือคลิกขวาที่โหนดทีละจุด` }), el("div", { className: "chips" }, ...ATTRS.map(([k, short, name]) => el("button", { textContent: "ตั้งทั้งหมดเป็น " + short, onclick: () => giveAttribute(c.unset, k, name) })))] : [])));
 }
+// What a passive waits for: met by the build (way names what does it), met only because the config says so, or not met
+const condThai = (t) => inThai(t).replace(/consumed an? (\w+) Charge/, "เพิ่งใช้ $1 Charge").replace(/^(ศัตรู|ตัวเรา) not /, "$1 ไม่ ");
+const condRows = (list) => list.map((c) => el("small", { className: "cond" + (!c.on ? " off" : c.sure ? "" : " shaky"), textContent: `เงื่อนไข: ${condThai(c.text)} · ` + (!c.on ? `ตอนนี้ไม่นับ${c.way ? ` แต่บิลด์ทำได้จาก ${c.way}` : ""}` : c.sure ? c.way ? `ทำได้จาก ${c.way}` : "ได้จากของที่ใส่อยู่" : "นับตามที่ตั้งไว้ แต่ไม่เจออะไรในบิลด์ที่ทำให้เกิดแน่ๆ") }));
+// Options of the config the build asks for: with a button to tick them
+function showHints() {
+  $("cfgHints").replaceChildren(...S.config_hints.map((h) => el("div", {}, el("span", {}, `บิลด์นี้ทำเกราะศัตรูแตกได้ (${h.ways.join(", ")}) แต่ Config ไม่ได้ติ๊ก Armour Broken ตัวเลขจึงอาจต่ำกว่าจริง`, el("small", { textContent: "ติ๊กเมื่อในเกมเกราะบอสแตกหมดเกือบตลอด" + (h.used_up_by.length ? ` ระวัง: ${h.used_up_by.join(", ")} ใช้เกราะแตกทิ้ง ตัวเลขหลังติ๊กจะสูงกว่าจริงถ้าไม่ได้ทำให้แตกใหม่` : "") })),
+    el("button", { className: "main", textContent: "ติ๊กให้แล้วคิดใหม่", onclick: () => run("กำลังคำนวณ…", async () => { const was = S.stats.CombinedDPS, v = await call("config", { set: { [h.id]: true } }); return `ติ๊ก Armour Broken แล้ว · DPS ${pct(was, v.stats.CombinedDPS)}`; }) }))));
+}
+const optionName = (o) => o.label.replace(/^(Do you (have|use)|Are you on) /, "").replace(/\?$/, "");
+const needRows = (list, dps) => (list || []).map((n) => el("small", { className: "warn needs" }, el("i", { textContent: n.on ? "นับอยู่แล้ว" : "ยังไม่นับ" }), n.on ? ` ${optionName(n)}: Config ติ๊กไว้แล้ว ตัวเลขจึงเท่ากันไม่ว่าจะใส่ชิ้นนี้หรือไม่` : ` ${optionName(n)}: ต้องติ๊กใน Config ถึงจะเห็นผล ถ้าติ๊ก DPS ${pct(dps, n.after.CombinedDPS)} (คิดเหมือนติดตลอดเวลา)`));
+const needSay = (s) => { const n = (s.needs_config || []).filter((x) => !x.on); return n.length ? ` · ต้องติ๊ก ${n.map(optionName).join(", ")} ใน "เงื่อนไขทั้งหมด" ถึงจะเห็นผล` : ""; };
 function showPlan() {
   const P = $("plan"); P.hidden = !plan; P.replaceChildren(); if (!plan) return;
   const close = el("button", { textContent: "ปิดแผน", onclick: () => run("", async () => { await call("clear_plan"); }) });
-  if (plan.note) { P.append(el("p", { textContent: "ไม่เจอแผนที่ดีกว่าบิลด์ตอนนี้ ลองเพิ่มแต้มหรือเปลี่ยนเป้าหมาย" }), close); return; }
+  if (plan.note) { P.append(el("p", { textContent: "ไม่เจอแผนที่ดีกว่าบิลด์ตอนนี้ ลองเพิ่มแต้มหรือเปลี่ยนเป้าหมาย" + (plan.only_sure ? " หรือปิดตัวเลือกไม่นับโหนดที่เงื่อนไขไม่แน่นอน" : "") }), close); return; }
   P.append(el("h2", { textContent: `แผน: เพิ่ม ${add.size} ถอด ${rem.size} โหนด` }), deltas(plan.before, plan.after));
   if (plan.worse.length) P.append(el("p", { className: "down", textContent: "รักษาไว้ไม่ได้: " + plan.worse.join(", ") }));
+  if (plan.uncertain.length) P.append(el("p", { className: "down", textContent: `${plan.uncertain.length} โหนดในแผนนี้ได้ผลเพราะ Config ตั้งไว้ ไม่เจอว่าบิลด์ทำเองได้ ถ้าไม่แน่ใจ ติ๊ก "ไม่นับโหนดที่เงื่อนไขไม่แน่นอน" แล้วหาแผนใหม่` }));
   const list = el("ol", { id: "steps" });
   for (const s of plan.steps) {
     const n = nodes.get(s.id), icon = el("canvas", { width: 72, height: 72 }), ctx = icon.getContext("2d"), a = n && art.at.get(n.icon);
     const put = () => sprite(ctx, a, 36, 36, 34, 1); if (a && !put()) { let tries = 0; const again = () => { if (!put() && tries++ < 40) setTimeout(again, 100); }; again(); }
-    list.append(el("li", {}, el("button", { onclick: () => n && fly(n.x, n.y, .3), onpointerenter: () => { spot = s.id; draw(); }, onpointerleave: () => { spot = null; draw(); } }, icon, el("span", {}, s.name, el("small", { textContent: s.stats })), el("em", { textContent: s.points + " แต้ม" }))));
+    list.append(el("li", {}, el("button", { onclick: () => n && fly(n.x, n.y, .3), onpointerenter: () => { spot = s.id; draw(); }, onpointerleave: () => { spot = null; draw(); } }, icon, el("span", {}, s.name, el("small", { textContent: s.stats }), ...condRows(s.conditions)), el("em", { textContent: s.points + " แต้ม" }))));
   }
-  P.append(list, el("div", { className: "pair" }, el("button", { className: "main", textContent: "ใช้แผนนี้", onclick: () => run("กำลังปรับ…", async () => { await call("apply_plan"); }) }), close));
+  P.append(list, ...(plan.only_sure && plan.left_out.length ? [el("small", { id: "leftOut", textContent: "ข้ามเพราะเงื่อนไขไม่แน่นอน เช่น " + [...new Set(plan.left_out.map((n) => n.name))].slice(0, 6).join(", ") })] : []), el("div", { className: "pair" }, el("button", { className: "main", textContent: "ใช้แผนนี้", onclick: () => run("กำลังปรับ…", async () => { await call("apply_plan"); }) }), close));
 }
 
 // ---------- following the build
@@ -317,7 +329,7 @@ function show(old) {
   $("asc").disabled = !asc; $("undo").disabled = !S.undo; $("skillbox").hidden = !S.skills.length;
   if (held) keep(HOME, () => tip(nodes.get(held.id), pinAt, true)); else if (hover) tip(null);
   $("skill").replaceChildren(...S.skills.map((s, i) => el("option", { value: i + 1, textContent: s || "กลุ่ม " + (i + 1) }))); $("skill").value = S.main_skill;
-  const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was); showSets(); showAttrs(); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was); showHints(); showSets(); showAttrs(); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   if (!mine && same && (fresh.length || lost.length)) { say(`agent ${fresh.length ? "อัป " + fresh.length + " โหนด" : ""}${fresh.length && lost.length ? " และ" : ""}${lost.length ? "ถอด " + lost.length + " โหนด" : ""} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); frame([...fresh, ...lost].map((i) => nodes.get(i)).filter(Boolean), 1100, .22); }
   else if (!mine && same) { const what = agentDid(old); if (what) say(`agent ${what} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); }
   if (plan?.add?.length) frame([...add, ...rem].map((i) => nodes.get(i)).filter(Boolean), 1000, .24);
@@ -407,7 +419,7 @@ const undo = () => S?.undo && run("กำลังย้อน…", async () => 
 $("skill").onchange = () => run("กำลังคำนวณ…", async () => { await call("main_skill", { group: +$("skill").value }); });
 $("copy").onclick = () => run("", async () => { const { code } = await call("export"); await navigator.clipboard.writeText(code); return "คัดลอกแล้ว นำไป Import ใน PoB ได้เลย"; });
 seg("goal", "dps"); seg("attr", "dex"); for (const [i, o] of [["points", "pv"], ["respec", "rv"]]) ($(i).oninput = () => $(o).textContent = $(i).value)();
-$("go").onclick = () => { if (busy) return; $("go").classList.add("busy"); $("go").textContent = "กำลังลองทีละโหนด…"; run("PoB กำลังลองโหนดให้ อาจใช้เวลาสักครู่", async () => { await call("plan", { goal: $("goal").value, points: +$("points").value, respec: +$("respec").value, attribute: $("attr").value, ...target() }); }).finally(() => { $("go").classList.remove("busy"); $("go").textContent = "หาแผน"; }); };
+$("go").onclick = () => { if (busy) return; $("go").classList.add("busy"); $("go").textContent = "กำลังลองทีละโหนด…"; run("PoB กำลังลองโหนดให้ อาจใช้เวลาสักครู่", async () => { await call("plan", { goal: $("goal").value, points: +$("points").value, respec: +$("respec").value, attribute: $("attr").value, only_sure: $("onlySure").checked, ...target() }); }).finally(() => { $("go").classList.remove("busy"); $("go").textContent = "หาแผน"; }); };
 const make = (cls, ascendancy) => { $("open").close(); first = true; run("กำลังสร้าง…", async () => { await call("new", { class: cls, level: Math.min(100, Math.max(1, Math.round(+$("level").value) || 1)), ...(ascendancy ? { ascendancy } : {}) }); }); };
 function card(name, image, onclick) { return el("button", { onclick }, el("img", { src: single(image, 3) || "", alt: "" }), name); }
 function pickClass() { $("classTitle").textContent = "หรือเริ่มจากบิลด์เปล่า"; $("classes").replaceChildren(...art.classes.filter((c) => c.ascendancies?.length).map((c) => card(c.name, c.background.image, () => pickAsc(c)))); }
@@ -647,7 +659,7 @@ const affinityBox = (a) => {
   box.ontoggle = () => box.open ? affinityOpen.add(key) : affinityOpen.delete(key); return box;
 };
 const affinityOpen = new Set();
-function showAffinity() { $("affinity").replaceChildren(...(S.affinities.length ? [el("h3", { textContent: `Affinity (คิดที่เซ็ต ${ROMAN[S.skill_weapon_set || S.weapon_set]} ที่สกิลหลักใช้)` }), ...S.affinities.map(affinityBox)] : [])); }
+function showAffinity() { $("affinity").replaceChildren(...(S.affinities.length ? [el("h2", { textContent: `Affinity (คิดที่เซ็ต ${ROMAN[S.skill_weapon_set || S.weapon_set]} ที่สกิลหลักใช้)` }), ...S.affinities.map(affinityBox)] : [])); }
 const lostText = (l) => `เซ็ต ${ROMAN[l.set]} เสีย ${l.text} (มีของ ${l.tag.replace("_", " ")} ${l.items} ชิ้น ต้องมี ${l.needs})`;
 const lostRows = (list) => (list || []).map((l) => el("small", { className: "warn conflict", textContent: lostText(l) }));
 const lostSay = (s) => s.affinity_lost?.length ? " · ระวัง: " + s.affinity_lost.map(lostText).join(", ") : "";
@@ -664,7 +676,7 @@ function findUniques() {
     if (my !== uN) return;
     const charm = /^Charm/.test(slot); $("uNote").textContent = charm ? r.total ? `Charm ที่ใส่ได้ ${r.total} แบบ${S.charms.from ? ` บรรทัดใต้ชื่อคือโบนัสที่ได้ผ่าน ${S.charms.from} แบบซ้ำไม่ได้เพิ่ม` : ""}` : "ไม่มี Charm ที่ตรงกับคำค้น" : r.total ? `Unique ที่ใส่ช่องนี้ได้ ${r.total} ชิ้น${r.total > r.results.length ? ` แสดง ${r.results.length} ชิ้นแรก` : ""} คิดที่ค่า roll กลาง ของ Rare ให้วางข้อความในช่องลองไอเทม` : "ไม่มี Unique ที่ตรงกับคำค้นในช่องนี้";
     $("uList").replaceChildren(...r.results.map((x) => {
-      const what = x.unique ? { unique: x.unique } : { text: x.text }, rarity = x.unique ? "UNIQUE" : "NORMAL", late = x.level > S.level, b = el("button", { onclick: () => { tipAway(); $("slotBox").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { ...what, slot }); return `ใส่ ${x.name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}${lostSay(s)}`; }); } }, picture({ name: x.name, base: x.base, rarity, type: x.type }), el("span", {}, el("b", { className: rarity, textContent: x.name }), x.base !== x.name ? el("small", { textContent: x.base }) : "", ...(x.grants || []).map((g) => el("small", { className: g.counted ? "grant" : "grant tagged", textContent: g.text + (g.counted ? "" : " (PoB ไม่นับ)") })), x.already ? el("small", { className: "down", textContent: "ใส่อยู่ช่องอื่นแล้ว โบนัสไม่ซ้อน" }) : "", late ? el("small", { className: "down", textContent: `ต้องเลเวล ${x.level}` }) : "", x.worse.length ? el("small", { className: "down", textContent: "ทำให้ขาด: " + x.worse.join(", ") }) : ""),
+      const what = x.unique ? { unique: x.unique } : { text: x.text }, rarity = x.unique ? "UNIQUE" : "NORMAL", late = x.level > S.level, b = el("button", { onclick: () => { tipAway(); $("slotBox").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { ...what, slot }); return `ใส่ ${x.name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}${lostSay(s)}${needSay(s)}`; }); } }, picture({ name: x.name, base: x.base, rarity, type: x.type }), el("span", {}, el("b", { className: rarity, textContent: x.name }), x.base !== x.name ? el("small", { textContent: x.base }) : "", ...(x.grants || []).map((g) => el("small", { className: g.counted ? "grant" : "grant tagged", textContent: g.text + (!g.counted ? " (PoB ไม่นับ)" : g.config && !S.config.some((o) => o.id === g.config || o.id === "conditionKilledRecently" && /on Kill/i.test(g.text)) ? " (ต้องติ๊กใน Config ถึงจะเห็นผล)" : "") })), x.already ? el("small", { className: "down", textContent: "ใส่อยู่ช่องอื่นแล้ว โบนัสไม่ซ้อน" }) : "", late ? el("small", { className: "down", textContent: `ต้องเลเวล ${x.level}` }) : "", x.worse.length ? el("small", { className: "down", textContent: "ทำให้ขาด: " + x.worse.join(", ") }) : ""),
         el("span", { className: "side" }, ...[["DPS", r.dps, x.dps], ["EHP", r.ehp, x.ehp]].map(([n, a, v]) => el("span", { className: Math.abs(a - v) < .01 ? "" : v > a ? "up" : "down", textContent: `${n} ${Math.abs(a - v) < .01 ? "เท่าเดิม" : pct(a, v)}` }))));
       return hoverable(b, () => itemTip(b, { name: x.name, base: x.base, rarity }, what));
     }));
@@ -717,7 +729,7 @@ function drawCraft() {
   card.append(el("div", { className: "head" }, ...d.lines.slice(0, at < 0 ? d.lines.length : at).map((l) => coloured(l, "b"))), el("div", { className: "body" }, ...(at < 0 ? [] : d.lines.slice(at + 1).map((l) => l ? coloured(l) : el("hr")))));
   const worn = S.items.find((i) => i.slot === craftSlot);
   $("craftCard").replaceChildren(el("div", { className: "bigpic" }, picture(d)), card, el("div", { className: "effect" }, el("small", { textContent: worn?.name ? `ถ้าใส่แทน ${worn.name}` : "ถ้าใส่ช่องนี้" }), deltas(d.before, d.after)), ...(d.worse.length ? [el("small", { className: "down", textContent: "แย่ลงกว่าเดิม: " + d.worse.join(", ") })] : []), ...lostRows(d.affinity_lost), ...d.affinities.map(affinityBox),
-    el("button", { className: "main", textContent: "ใส่ช่อง " + slotName(craftSlot), onclick: () => { const { text, name } = d; $("craft").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { text, slot: craftSlot }); return `ใส่ ${name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}${lostSay(s)}`; }); } }));
+    el("button", { className: "main", textContent: "ใส่ช่อง " + slotName(craftSlot), onclick: () => { const { text, name } = d; $("craft").close(); run("กำลังใส่…", async () => { const s = await call("equip_item", { text, slot: craftSlot }); return `ใส่ ${name} แล้ว · DPS ${fmt(s.stats.CombinedDPS)}${lostSay(s)}${needSay(s)}`; }); } }));
   const R = [], head = (t, side) => el("div", { className: "line" }, el("h3", { textContent: t }), side || ""), num = (value, max, label, set) => { const e = el("input", { type: "number", min: 0, max, value, onchange: () => e.value !== "" && set(Math.max(0, Math.min(max, Math.round(+e.value)))) }); e.setAttribute("aria-label", label); return e; };
   R.push(el("div", { className: "line" }, el("button", { textContent: "เปลี่ยน base", onclick: pickBase }), d.quality != null ? el("label", {}, "Quality ", num(d.quality, 100, "Quality", (quality) => edit({ quality }))) : ""));
   if (d.crafted) {
@@ -750,7 +762,7 @@ $("itemText").oninput = () => {
     try {
       const r = await call("try_item", { text }); if (my !== itemN) return;
       R.append(el("b", { className: r.rarity, textContent: r.name }));
-      for (const s of r.slots.slice(0, 3)) R.append(el("small", { textContent: `${s.label}${s.replaces ? " แทน " + s.replaces : " (ช่องว่าง)"}` }), deltas(r.before, s.after), ...(s.worse.length ? [el("small", { className: "down", textContent: "ทำให้ขาด: " + s.worse.join(", ") })] : []), ...lostRows(s.affinity_lost), el("button", { textContent: "ใส่ช่อง " + s.label, onclick: () => run("กำลังใส่…", async () => { const v = await call("equip_item", { text, slot: s.slot }); $("itemText").value = ""; R.replaceChildren(); return "ใส่ " + r.name + " แล้ว" + lostSay(v); }) }), el("button", { textContent: "ปรับแต่งก่อนใส่", onclick: () => openCraft(s.slot, { text }) }));
+      for (const s of r.slots.slice(0, 3)) R.append(el("small", { textContent: `${s.label}${s.replaces ? " แทน " + s.replaces : " (ช่องว่าง)"}` }), deltas(r.before, s.after), ...(s.worse.length ? [el("small", { className: "down", textContent: "ทำให้ขาด: " + s.worse.join(", ") })] : []), ...lostRows(s.affinity_lost), ...needRows(s.needs_config, r.before.CombinedDPS), el("button", { textContent: "ใส่ช่อง " + s.label, onclick: () => run("กำลังใส่…", async () => { const v = await call("equip_item", { text, slot: s.slot }); $("itemText").value = ""; R.replaceChildren(); return "ใส่ " + r.name + " แล้ว" + lostSay(v) + needSay(v); }) }), el("button", { textContent: "ปรับแต่งก่อนใส่", onclick: () => openCraft(s.slot, { text }) }));
     } catch (e) { if (my === itemN) R.append(el("p", { className: "down", textContent: /cannot read/.test(e.message) ? "PoB อ่านไอเทมนี้ไม่ได้ ต้องคัดลอกจากเกมภาษาอังกฤษ" : e.message })); }
   }, 250);
 };

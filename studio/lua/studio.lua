@@ -152,7 +152,7 @@ local function fillTags(item)
 					end
 				end
 				tags = tags or tagsFromMods(item, l.line, has)
-				if not tags then unknown[#unknown + 1] = clean(l.line)
+				if not tags then if item:CheckModLineVariant(l) then unknown[#unknown + 1] = clean(l.line) end
 				elseif #tags > 0 then l.modTags, changed = copyTable(tags), true end
 			end
 		end
@@ -346,6 +346,7 @@ function M.load(a)
 	local state = replace(function() open({ xml = xml, name = a.name or "Imported build" }); worn, left = wearCharms(xml) end)
 	state.charms_worn, state.charms_left = worn, left
 	state.untagged_lines = untagged
+	state.config_hints = M.describe.config_hints(true)
 	return state
 end
 
@@ -369,7 +370,7 @@ function M.state()
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
 		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
 		points = points(), config = M.describe.config(), skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
-		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), gem_conflicts = M.describe.gem_conflicts(), affinities = M.describe.affinities(), weapons = M.describe.weapons(), empty_hands = M.describe.empty_hands(), item_sets = M.describe.sets(),
+		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), gem_conflicts = M.describe.gem_conflicts(), affinities = M.describe.affinities(), weapons = M.describe.weapons(), empty_hands = M.describe.empty_hands(), config_hints = M.describe.config_hints(), item_sets = M.describe.sets(),
 		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = setCount(),
 	}
 end
@@ -430,6 +431,7 @@ function M.find(a)
 	end)
 	local total = #out
 	for i = total, 31, -1 do out[i] = nil end
+	for _, o in ipairs(out) do o.conditions = M.describe.conditions(build.spec.nodes[o.id]) end
 	return { total = total, nodes = out }
 end
 
@@ -533,6 +535,13 @@ function M.undo()
 	if build.mainSocketGroup ~= main and label(main) == was then build.mainSocketGroup = main; recalc() end
 	return M.state()
 end
+-- The open build was saved under another name: it goes by that one, also after undoing a change made to it before
+function M.rename(a)
+	need()
+	for i = #undo, 1, -1 do if undo[i].name ~= name then break end undo[i].name = a.name end
+	name = a.name
+	return M.state()
+end
 function M.export()
 	need()
 	local xml = build:SaveDB("studio")
@@ -603,9 +612,11 @@ end
 
 local function named(ids)
 	local out = array({})
-	for i, id in ipairs(ids) do local n = build.spec.nodes[id]; out[i] = { id = id, name = n and n.dn, type = n and n.type, stats = n and clean(table.concat(n.sd or {}, "; ")) or "" } end
+	for i, id in ipairs(ids) do local n = build.spec.nodes[id]; out[i] = { id = id, name = n and n.dn, type = n and n.type, stats = n and clean(table.concat(n.sd or {}, "; ")) or "", conditions = n and M.describe.conditions(n) or array({}) } end
 	return out
 end
+-- Counted now, though nothing in the build brings it about
+local function shaky(conditions) for _, c in ipairs(conditions) do if c.on and not c.sure then return true end end return false end
 -- A plan for the points: first the best path per point, then many rounds of taking a few points back and spending them
 -- again, keeping what is better, until the time is up. Changes nothing: the caller applies add and remove.
 function M.plan(a)
@@ -640,7 +651,14 @@ function M.plan(a)
 		if set == 0 and root == 0 or #n.intuitiveLeapLikesAffecting > 0 then return n.path end
 		return spec:GetAllocationPath(n, set)
 	end
-	local calcs, rounds, seed, worth = 0, 0, 20251206, {}
+	local calcs, rounds, seed, worth, skipped = 0, 0, 20251206, {}, {}
+	-- With only_sure, no way that has such a passive on it
+	local function allowed(n, way)
+		if not a.only_sure then return true end
+		if shaky(M.describe.conditions(n)) then skipped[n.id] = math.min(skipped[n.id] or 1000, #way); return false end
+		for _, p in ipairs(way) do if not p.alloc and shaky(M.describe.conditions(p)) then return false end end
+		return true
+	end
 	local clock = os.clock()
 	local stop = clock + math.min(math.max(a.seconds or 10, 1), 60)
 	-- PoB keeps one calculator per drawn frame: the trees tried here need their own
@@ -669,7 +687,7 @@ function M.plan(a)
 				if not n.alloc and n.path and n.pathDist and n.pathDist >= 1 and n.pathDist <= math.min(left, reach) and not n.ascendancyName and not n.isQuestReward and not n.isOnlyWeaponSet
 					and (n.type == "Notable" or n.type == "Keystone" and set == 0 or n.type == "Normal") and not n.isAttribute then
 					local w, way = 1 + noise * random(), wayTo(n)
-					if way and #way > 0 and #way <= math.min(left, reach) then cands[#cands + 1] = { n = n, w = w, way = way, up = (worth[n.id] and random() > noise * 0.04) and worth[n.id] / #way * w or math.huge } end
+					if way and #way > 0 and #way <= math.min(left, reach) and allowed(n, way) then cands[#cands + 1] = { n = n, w = w, way = way, up = (worth[n.id] and random() > noise * 0.04) and worth[n.id] / #way * w or math.huge } end
 				end
 			end
 			table.sort(cands, function(x, y) if x.up ~= y.up then return x.up > y.up end return x.n.id < y.n.id end)
@@ -740,6 +758,13 @@ function M.plan(a)
 	end)
 	spec.allocMode = 0
 	local res = { before = base, points_left = 0, calculations = calcs, rounds = rounds, seconds = num(os.clock() - clock), attribute = a.attribute or "str", weapon_set = set, config = M.describe.config() }
+	res.only_sure, res.uncertain = a.only_sure or false, array({})
+	local out = {}
+	for id in pairs(skipped) do out[#out + 1] = id end
+	local function big(id) return spec.nodes[id].type ~= "Normal" end
+	table.sort(out, function(x, y) if big(x) ~= big(y) then return big(x) end if skipped[x] ~= skipped[y] then return skipped[x] < skipped[y] end return x < y end)
+	for i = #out, 13, -1 do out[i] = nil end
+	res.left_out = named(out)
 	-- The numbers shown are those of the finished tree, computed the way the build will be
 	local final
 	for _, f in ipairs(found) do
@@ -755,6 +780,8 @@ function M.plan(a)
 	end
 	res.add, res.remove, res.after, res.worse = final.added, final.removed, final.after, broken(final.after, base)
 	res.add_nodes, res.remove_nodes = named(res.add), named(res.remove)
+	local about = {}
+	for _, n in ipairs(res.add_nodes) do about[n.id] = n.conditions; if shaky(n.conditions) then res.uncertain[#res.uncertain + 1] = n.id end end
 	res.points_left, res.unequipped = math.max(0, points + #final.removed - #final.added), final.unequipped
 	-- Steps: each notable with the way to it, the most per point first
 	spec = build.spec
@@ -796,7 +823,9 @@ function M.plan(a)
 			if not best then break end
 			for _, p in ipairs(best.path) do took[p] = true end
 			now = score(best.out)
-			res.steps[#res.steps + 1] = { id = best.n.id, name = best.n.dn, points = #best.path, stats = clean(table.concat(best.n.sd or {}, "; ")) }
+			local rests, told = array({}), {}
+			for _, p in ipairs(best.path) do for _, c in ipairs(about[p.id] or {}) do if not told[c.text] then told[c.text] = true; rests[#rests + 1] = c end end end
+			res.steps[#res.steps + 1] = { id = best.n.id, name = best.n.dn, points = #best.path, stats = clean(table.concat(best.n.sd or {}, "; ")), conditions = rests }
 		end
 	end
 	return res
@@ -829,7 +858,8 @@ local function describeGroups()
 		local gems = array({})
 		for k, gem in ipairs(g.gemList) do
 			local ge = effect(gem) or {}
-			gems[k] = { name = gemName(gem), level = gem.level, quality = gem.quality, enabled = gem.enabled ~= false, support = ge.support or false, lineage = ge.isLineage or nil, color = ge.color, text = type(ge.description) == "string" and clean(ge.description) or nil }
+			-- PoB's group for the Thorns of the build holds a gem without a name
+			gems[k] = { name = gemName(gem) ~= "" and gemName(gem) or clean(g.displayLabel or g.label or g.source or ""), level = gem.level, quality = gem.quality, enabled = gem.enabled ~= false, support = ge.support or false, lineage = ge.isLineage or nil, color = ge.color, text = type(ge.description) == "string" and clean(ge.description) or nil }
 		end
 		out[i] = { label = clean(g.displayLabel or g.label), enabled = g.enabled ~= false, source = g.source and true or nil, gems = gems, sets = array({}) }
 		for set = 1, setCount() do if g["set" .. set] ~= false then table.insert(out[i].sets, set) end end
@@ -1479,7 +1509,8 @@ end
 local function itemLines(item)
 	local out = array({})
 	for _, k in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
-		for _, l in ipairs(item[k] or {}) do if l.line then out[#out + 1] = clean(l.line) end end
+		-- PoB keeps the lines of every version of a unique, and counts those of the chosen one
+		for _, l in ipairs(item[k] or {}) do if l.line and item:CheckModLineVariant(l) then out[#out + 1] = clean(l.line) end end
 	end
 	return out
 end
@@ -1643,7 +1674,7 @@ local function charmGrants(key)
 	local out = array({})
 	for _, line in ipairs(build.data.charmEmpowerments[key:lower()] or {}) do
 		local mods, extra = modLib.parseMod(line)
-		out[#out + 1] = { text = line, counted = mods ~= nil and #mods > 0 and not extra }
+		out[#out + 1] = { text = line, counted = mods ~= nil and #mods > 0 and not extra, config = M.describe.option_for(line) }
 	end
 	return out
 end
@@ -1688,6 +1719,10 @@ function M.try_item(a)
 		local old, after = build.itemsTab.items[s.selItemId or 0], pick(calc({ repSlotName = s.slotName, repItem = item }))
 		rows[#rows + 1] = { slot = s.slotName, label = s.nodeId and "Jewel" or s.slotName, replaces = old and clean(old.title or old.name) or nil, after = after, worse = broken(after, base), affinity_lost = affinityLost(had, #had > 0 and describeAffinities({ slot = s.slotName, item = item }) or had) }
 	end
+	local names, measured = {}, {}
+	for i, r in ipairs(rows) do names[i], measured[r.slot] = r.slot, r.after end
+	local needs = M.describe.needs_config(item, names, measured)
+	for _, r in ipairs(rows) do r.needs_config = needs[r.slot] end
 	table.sort(rows, function(x, y) if x.after.CombinedDPS ~= y.after.CombinedDPS then return (x.after.CombinedDPS or 0) > (y.after.CombinedDPS or 0) end return (x.after.TotalEHP or 0) > (y.after.TotalEHP or 0) end)
 	return { name = clean(item.title or item.name), base = item.baseName, rarity = item.rarity, lines = itemLines(item), untagged_lines = array(unknown), before = base, slots = rows }
 end
@@ -1713,6 +1748,7 @@ function M.equip_item(a)
 		build.itemsTab:PopulateSlots()
 	end)
 	state.equipped, state.affinity_lost, state.untagged_lines = at, affinityLost(had, state.affinities), array(unknown or {})
+	state.needs_config = M.describe.needs_config(build.itemsTab.items[slotCalled(at).selItemId], { at }, { [at] = state.stats })[at]
 	return state
 end
 function M.remove_item(a)
@@ -2432,7 +2468,249 @@ function M.copy_flasks(a)
 	state.copied = copied
 	return state
 end
-M.describe = { groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig }
+-- ---------- what a number rests on: the conditions of a passive, and config options that the build itself asks for
+-- M.describe.conditions(passive): each condition PoB puts on its mods. on = PoB counts it now. sure = it holds by the gear
+-- worn, or something in the build can bring it about (way); a condition that holds only because the config says so is not.
+local conditionsOf, configHints, needsConfig
+do
+	local env, said, known
+	-- What the gems, gear and passives of the build do, sentence by sentence, without the "if", "when" and "while" parts
+	local function sentences(line, from, out)
+		for s in (clean(line):gsub("%s+", " "):lower() .. ". "):gmatch("(.-)%.%s") do
+			if s:find("^if ") or s:find("^when") or s:find("^while ") then s = s:match(",%s*(.+)$") or "" end
+			s = s:gsub(" if .*$", ""):gsub(" when.*$", ""):gsub(" while .*$", "")
+			if s ~= "" and not s:find("cannot") and not s:find("immun") and not s:find(" on you") then out[#out + 1] = { from = from, text = s } end
+		end
+		return out
+	end
+	local function doings()
+		if said and env == build.calcsTab.mainEnv then return said end
+		env, said, known = build.calcsTab.mainEnv, {}, {}
+		for _, g in ipairs(build.skillsTab.socketGroupList) do
+			for _, gem in ipairs(g.enabled ~= false and (g.source ~= "Default Attack" or #g.gemList > 1) and g.gemList or {}) do
+				local ge = gem.enabled ~= false and effect(gem)
+				if ge then
+					if not ge.support and type(ge.description) == "string" then sentences(ge.description, gemName(gem), said) end
+					for _, l in ipairs(gemLines(gem)) do sentences(l, gemName(gem), said) end
+				end
+			end
+		end
+		local wildwood = charmSource()
+		for _, s in ipairs(slots()) do
+			local item = build.itemsTab.items[s.selItemId or 0]
+			if item then
+				local from = clean(item.title or item.name)
+				for _, l in ipairs(itemLines(item)) do sentences(l, from, said) end
+				if wildwood and s.slotName:find("^Charm") then
+					for _, l in ipairs(charmGrants((item.rarity == "UNIQUE" or item.rarity == "RELIC") and item.title or item.baseName)) do sentences(l.text, from, said) end
+				end
+			end
+		end
+		for _, n in pairs(build.spec.allocNodes) do for _, l in ipairs(n.sd or {}) do sentences(l, n.dn, said) end end
+		return said
+	end
+	-- Who does one of these things: every name, each once
+	local function who(fits)
+		local out, had = array({}), {}
+		for _, d in ipairs(doings()) do if not had[d.from] and fits(d.text) then had[d.from] = true; out[#out + 1] = d.from end end
+		return out
+	end
+	local function doing(patterns) return who(function(t) for _, p in ipairs(patterns) do if t:find(p) then return true end end end)[1] end
+	-- "gain a Frenzy Charge", "grants you Onslaught", not "gain Damage for each ..."
+	local function gives(t, what)
+		for _, verb in ipairs({ "gains?", "grants?", "have" }) do
+			for start in t:gmatch("%f[%a]" .. verb .. " ()") do
+				local at = t:find(what, start, true)
+				if at and at - start <= 14 and not t:sub(start, at - 1):find("%%") then return true end
+			end
+		end
+	end
+	local function spends(t, charge)
+		for _, verb in ipairs({ "consumes?", "expending" }) do
+			local between = t:match(verb .. " ([%a, ]-)" .. charge .. " charge")
+			if between and not between:find("grant") and not between:find("gain") then return true end
+		end
+	end
+	local function breaks(t)
+		local how = t:match("%f[%a]breaks? ([^%.]-)armour")
+		return how and not how:find("increased") and not how:find("more") and not how:find("reduced")
+	end
+	-- What brings a state of the enemy about: words, or hits of an element by the main skill
+	local MAKES = {
+		Ignited = { "ignites?%f[%A]", hit = "Fire" }, Chilled = { "chills?%f[%A]", hit = "Cold" }, Frozen = { "freezes?%f[%A]", hit = "Cold" }, Shocked = { "shocks?%f[%A]", hit = "Lightning" }, Electrocuted = { "electrocutes?%f[%A]" },
+		Bleeding = { "inflicts? bleeding", "causes? bleeding", "bleeding on hit" }, Poisoned = { "to poison%f[%A]", "poisons? on hit", "inflicts? poison" }, Blinded = { "blinds?%f[%A]" }, Maimed = { "maims?%f[%A]" }, Pinned = { "pins?%f[%A]" },
+		Dazed = { "dazes?%f[%A]" }, Hindered = { "hinders?%f[%A]" }, Cursed = { "curses? " }, Marked = { "marks? " }, HasExposure = { "inflicts? [%a ]-exposure", "applies [%a ]-exposure" },
+	}
+	local SELF = {
+		UsedWarcryRecently = { "perform a warcry" }, WarcryUsedRecently = { "perform a warcry" }, UsedWarcryInPast8Seconds = { "perform a warcry" }, Leeching = { "leech" }, LeechingLife = { "leech" },
+		RageEffect = { "gains? [^,]-rage%f[%A]", "grants? [^,]-rage%f[%A]" }, Rage = { "gains? [^,]-rage%f[%A]", "grants? [^,]-rage%f[%A]" }, HaveTotem = { "summons? [%a ]-totem" }, SummonedTotemRecently = { "summons? [%a ]-totem" },
+	}
+	local BUFFS = { Onslaught = "onslaught", AffectedByArcaneSurge = "arcane surge", Adrenaline = "adrenaline", UnholyMight = "unholy might", Phasing = "phasing" }
+	local function wayTo(var, enemy)
+		local out, skill = build.calcsTab.mainOutput or {}, label(build.mainSocketGroup)
+		local charge = var:match("^Removable(%a+)Charge$")
+		if charge then
+			charge = charge:lower()
+			local spender = who(function(t) return spends(t, charge) end)[1]
+			local source = spender and who(function(t) return gives(t, charge .. " charge") end)[1]
+			return source and spender .. " (charges from " .. source .. ")" or nil
+		end
+		if enemy then
+			if var == "ArmourFullyBroken" then return who(breaks)[1] end
+			local m = MAKES[var]
+			if not m then return end
+			local by = doing(m)
+			if by then return by end
+			for _, o in ipairs({ out, out.MainHand, out.OffHand }) do if m.hit and type(o) == "table" and (o[m.hit .. "HitAverage"] or 0) > 0 then return skill .. " (" .. m.hit .. " hits)" end end
+			return
+		end
+		if var == "CritRecently" or var == "CritInPast8Sec" then
+			local chance, rate = pick(out).CritChance or out.CritChance or 0, tonumber(out.HitSpeed) or tonumber(out.Speed) or 0
+			if 1 - (1 - math.min(chance, 100) / 100) ^ (rate * (var == "CritRecently" and 4 or 8)) >= 0.8 then return skill .. " (" .. num(chance) .. "% Critical Hit chance)" end
+			return
+		end
+		if BUFFS[var] then return who(function(t) return gives(t, BUFFS[var]) end)[1] end
+		return SELF[var] and doing(SELF[var])
+	end
+	local standing
+	-- Whether something true now is so by the build, and not only by the config
+	local function holds(var, db, enemy, kind, deep)
+		if var:find("RareOrUnique") then return (build.configTab.input.enemyIsBoss or "Pinnacle") ~= "None" end
+		local rows, engine = db:Tabulate(kind == "Condition" and "FLAG" or "BASE", nil, kind .. ":" .. var), db[kind == "Condition" and "conditions" or "multipliers"][var]
+		for _, row in ipairs(rows) do
+			local source, ok = row.mod.source, true
+			if source ~= "Config" then
+				for _, tag in ipairs(row.mod) do
+					if (tag.type == "Condition" or tag.type == "ActorCondition") and tag.var ~= "Combat" and tag.var ~= "Effective" then
+						local c = deep < 3 and standing(tag, db, enemy ~= (tag.actor ~= nil), deep + 1)
+						ok = ok and c and c.sure or false
+					end
+				end
+				if ok then return true end
+			end
+		end
+		return #rows == 0 and engine and true or false
+	end
+	-- Not about how the character plays, or not a condition at all
+	local SKIP = { CriticalStrike = true, Combat = true, Effective = true, Level = true, AccuracyDoubled = true, ActiveTotemLimitDoubled = true, WeaponSet1 = true, WeaponSet2 = true, WeaponSet3 = true }
+	function standing(tag, db, enemy, deep)
+		local vars = {}
+		for _, v in ipairs(tag.varList or { tag.var or tag.stat }) do if type(v) == "string" and not SKIP[v] then vars[#vars + 1] = v end end
+		if #vars == 0 then return end
+		local kind = (tag.type == "Condition" or tag.type == "ActorCondition") and "Condition" or tag.type:find("Multiplier") and "Multiplier" or "Stat"
+		local names, main, of = {}, build.calcsTab.mainEnv.player.mainSkill, enemy and build.calcsTab.mainEnv.enemyDB or build.calcsTab.mainEnv.modDB
+		for i, v in ipairs(vars) do
+			local charge = v:match("^Removable(%a+)Charge$")
+			names[i] = charge and "consumed " .. (charge:find("^[AEIOU]") and "an " or "a ") .. charge .. " Charge" or spoken(v)
+		end
+		local c = { text = (enemy and "the enemy: " or "you: ") .. (tag.neg and "not " or "") .. table.concat(names, " or ") .. (tag.type:find("Threshold") and tonumber(tag.threshold) and " " .. tag.threshold .. (tag.upper and " or less" or " or more") or ""), sure = false }
+		-- PoB's own evaluation, for the main skill
+		local fine, value = pcall(db.EvalMod, db, { name = "Studio", type = "BASE", value = 1, flags = 0, keywordFlags = 0, source = "Studio", tag }, main and main.skillCfg)
+		c.on = fine and type(value) == "number" and value ~= 0
+		if kind == "Stat" then c.sure = c.on; return c end
+		if tag.neg then
+			-- "not recently": true as long as nobody says otherwise, except what the hands hold
+			c.sure = c.on
+			for _, v in ipairs(vars) do if not v:find("^Using%a*[^k]$") and v ~= "DualWielding" then c.sure = false end end
+			return c
+		end
+		for _, v in ipairs(vars) do
+			local now = kind == "Condition" and of:GetCondition(v, main and main.skillCfg) or kind == "Multiplier" and of:GetMultiplier(v, main and main.skillCfg) ~= 0
+			c.way = c.way or wayTo(v, enemy)
+			if c.on and (c.way or now and not v:find("^Removable") and holds(v, of, enemy, kind, deep)
+				or main and main.skillCfg and main.skillCfg.skillCond and main.skillCfg.skillCond[v]) then c.sure = true end
+		end
+		return c
+	end
+	function conditionsOf(n)
+		doings()
+		if known[n.id] then return known[n.id] end
+		local out, seen = array({}), {}
+		for _, m in ipairs(n.modList or {}) do
+			for _, tag in ipairs(m) do
+				if (tag.type == "Condition" or tag.type == "ActorCondition" or tag.type == "Multiplier" or tag.type == "MultiplierThreshold" or tag.type == "StatThreshold") and (not tag.actor or tag.actor == "enemy") then
+					local enemy = tag.actor == "enemy"
+					local c = standing(tag, build.calcsTab.mainEnv.modDB, enemy, 1)
+					if c and not seen[c.text] then seen[c.text] = true; out[#out + 1] = c end
+				end
+			end
+		end
+		known[n.id] = out
+		return out
+	end
+
+	-- The numbers of f with one option of the config changed; the build stays as it is
+	local function with(id, value, f)
+		local tab = build.configTab
+		local was = tab.input[id]
+		tab.input[id] = value
+		tab:BuildModList()
+		local ok, r = pcall(function() return f((build.calcsTab.calcs.getMiscCalculator(build))) end)
+		tab.input[id] = was
+		tab:BuildModList()
+		if not ok then error(r, 0) end
+		return r
+	end
+	-- Options left off that this build can bring about. Fully Broken Armour is the one that moves the numbers most
+	function configHints(measure)
+		local out, id, set = array({}), "conditionEnemyArmourBroken", build.configTab.input
+		if options()[id] and not set[id] and (tonumber(set.multiplierArmourBreak) or 0) == 0 then
+			local ways = who(breaks)
+			if #ways > 0 then
+				local h = option(options()[id])
+				h.kind, h.ways, h.used_up_by = "armour_broken", ways, who(function(t) return t:find("consumes? [%a ]-broken armour") end)
+				if measure then h.before, h.after = pick(build.calcsTab.mainOutput), with(id, true, function(calc) return pick(calc({})) end) end
+				out[1] = h
+			end
+		end
+		return out
+	end
+	local GRANTS = { { "onslaught", "buffOnslaught" }, { "arcane surge", "buffArcaneSurge" }, { "adrenaline", "buffAdrenaline" }, { "unholy might", "buffUnholyMight" }, { "phasing", "buffPhasing" }, { "consecrated ground", "conditionOnConsecratedGround" },
+		{ "power charge", "usePowerCharges" }, { "frenzy charge", "useFrenzyCharges" }, { "endurance charge", "useEnduranceCharges" } }
+	-- The option a line's effect waits for, nil when it gives nothing of the kind
+	local function optionFor(line)
+		for _, s in ipairs(sentences(line, "", {})) do for _, g in ipairs(GRANTS) do if options()[g[2]] and gives(s.text, g[1]) then return g[2] end end end
+	end
+	-- For each slot: what the item gives that PoB counts by an option of the config, never by the item. after is with the item
+	-- worn and the option ticked. An option that changes no number is left out
+	function needsConfig(item, names, measured)
+		local out, seen, wildwood = {}, {}, charmSource()
+		for _, name in ipairs(names) do out[name] = array({}) end
+		-- One row for an option, whichever lines ask for it
+		local function look(line, via)
+			local id = optionFor(line)
+			if not id then return end
+			if not seen[id] then seen[id] = {}; seen[#seen + 1] = id end
+			table.insert(seen[id], { line = line, via = via })
+		end
+		local function measure(id, lines)
+			local line, via = {}, nil
+			for i, l in ipairs(lines) do line[i], via = l.line, via or l.via end
+			line = table.concat(line, "; ")
+			local on = build.configTab.input[id] and true or false
+			-- What a kill gives, PoB also counts while enemies are killed
+			local kill = line:lower():find("on kill") and not build.configTab.input.conditionKilledRecently and "conditionKilledRecently" or nil
+			local function row() local r = option(options()[id]); r.on, r.value, r.line, r.via, r.also = on, nil, line, via, kill; return r end
+			if on then for _, name in ipairs(names) do table.insert(out[name], row()) end return end
+			with(id, true, function(calc)
+				for _, name in ipairs(names) do
+					local after, moved = pick(calc({ repSlotName = name, repItem = item })), false
+					for k, v in pairs(after) do if math.abs(v - (measured[name][k] or 0)) > 0.005 then moved = true end end
+					if moved then local r = row(); r.after = after; table.insert(out[name], r) end
+				end
+			end)
+		end
+		for _, l in ipairs(itemLines(item)) do look(l) end
+		if wildwood and item.base and item.base.type == "Charm" then
+			for _, l in ipairs(charmGrants((item.rarity == "UNIQUE" or item.rarity == "RELIC") and item.title or item.baseName)) do look(l.text, wildwood) end
+		end
+		for _, id in ipairs(seen) do measure(id, seen[id]) end
+		return out
+	end
+	M.describe = { option_for = optionFor }
+end
+for k, v in pairs({ groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig,
+	conditions = conditionsOf, config_hints = configHints, needs_config = needsConfig }) do M.describe[k] = v end
 
 function M.version() return { pob = launch.versionNumber } end
 

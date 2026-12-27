@@ -20,6 +20,7 @@
   <div id="hero"></div>
   <div id="res"></div>
   <dl id="more"></dl>
+  <div id="cfgHints" role="status"></div>
   <details id="assumeBox"><summary id="assumeSum"></summary><div id="assume"></div><button id="cfgBtn">เงื่อนไขทั้งหมด</button></details>
   <div class="seg" id="tab" role="tablist" aria-label="ส่วนของบิลด์"><button id="tabTree" data-v="tree" aria-controls="planner plan">ผัง</button><button id="tabGems" data-v="gems" aria-controls="gems">เจม</button><button id="tabItems" data-v="items" aria-controls="items">ของ</button></div>
   <section id="planner" role="tabpanel" aria-labelledby="tabTree" data-tab="tree">
@@ -29,6 +30,7 @@
     <label class="slide"><span>ย้ายแต้มเดิม <output id="rv"></output></span><input id="respec" type="range" min="0" max="40" value="0"></label>
     <div class="line"><span>โหนด attribute เป็น</span><div class="seg small" id="attr" role="radiogroup" aria-label="ค่าของโหนด attribute"><button data-v="str">Str</button><button data-v="dex">Dex</button><button data-v="int">Int</button></div></div>
     <div id="attrs" hidden></div>
+    <label class="check"><input id="onlySure" type="checkbox">ไม่นับโหนดที่เงื่อนไขไม่แน่นอน</label>
     <button id="go" class="main">หาแผน</button>
   </section>
   <section id="plan" role="tabpanel" aria-labelledby="tabTree" data-tab="tree" hidden></section>

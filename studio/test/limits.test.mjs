@@ -30,6 +30,15 @@ test("Solus Ipse: two more copies, in different skills, and none once it is off"
   const off = await s.tool("studio_remove_item", { slot: "Helmet" }), c = off.gem_conflicts.find((x) => x.name === Z);
   assert.deepEqual([c.kind, c.allowed, c.used_in.length], ["lineage_over", 1, 3]);
   const r = await suggest({ group: ENGAGE }); assert.ok(!r.results.some((x) => x.name === Z));
+  // The extra copies go, and without the helmet none may come back
+  for (const [g, was] of [[EVISCERATE, "Elemental Focus"], [INFERNAL_STEP, "Close Combat II"]]) {
+    const index = await ids(g, Z); assert.ok(index > 0); await s.tool("studio_gem", { group: g, index, add: was });
+    const t = await s.tool("studio_try_gem", { group: g, index, add: Z }); assert.equal(t.allowed, false); assert.equal(t.blocked[0].kind, "lineage_used");
+    await assert.rejects(s.tool("studio_gem", { group: g, index, add: Z }), /Zerphi's Infamy.*Sandblast/);
+  }
+  assert.deepEqual((await state()).gem_conflicts, []);
+  // On again, it may
+  await s.tool("studio_equip_item", { unique: "Solus Ipse", slot: "Helmet" }); assert.equal((await s.tool("studio_try_gem", { group: EVISCERATE, index: await ids(EVISCERATE, "Elemental Focus"), add: Z })).allowed, true);
 });
 test("a build that comes with a Lineage support twice says so", async () => {
   assert.deepEqual((await state()).gem_conflicts, []);
