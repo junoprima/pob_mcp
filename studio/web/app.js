@@ -743,9 +743,9 @@ function socketText(i) {
 }
 function cell(i) {
   const p = plain(i.slot), label = i.label === "Jewel" ? "Jewel" : slotName(i.slot), kind = i.type || EMPTY[p] || p.replace(/ \d+$/, "");
-  const b = el("button", { className: "cell " + (i.name ? "has " + i.rarity : "none"), onclick: () => { tipAway(); openSlot(i); } }, i.name ? placed(i.slot, i) : art24(kind)); b.setAttribute("aria-label", i.name ? `${label}: ${i.name}` : `${label}: ว่าง กดเพื่อเลือกของ`);
+  const b = el("button", { className: "cell " + (i.name ? "has " + i.rarity : isCoin(p) ? "none coin" : "none"), onclick: () => { tipAway(); openSlot(i); } }, i.name ? placed(i.slot, i) : art24(kind)); b.setAttribute("aria-label", i.name ? `${label}: ${i.name}` : `${label}: ว่าง กดเพื่อเลือกของ`);
   const at = PLACE[p]; if (at) { b.style.gridArea = `${at[1] + 1}/${at[0]}/span ${at[3]}/span ${at[2]}`; if (at[2] > 1 && at[3] > 1 && i.name) b.append(el("small", { textContent: i.name })); }
-  if (i.name) b.append(...sockets(i, i.slot));
+  if (i.name) b.append(...sockets(i, i.slot)); else if (isCoin(p)) b.append(el("small", { textContent: "Coin" }));
   return hoverable(b, () => i.name ? itemTip(b, i, { slot: i.slot }) : tipBeside(b, (T) => { delete T.dataset.rarity; T.replaceChildren(el("div", { className: "head" }, el("b", { textContent: label }), el("small", { textContent: "ว่าง กดเพื่อดูว่าใส่อะไรดี" }))); }));
 }
 function showItems(old) {
