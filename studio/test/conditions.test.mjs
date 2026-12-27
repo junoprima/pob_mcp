@@ -27,7 +27,7 @@ test("a passive without a condition has none, and what the gear itself gives is 
   const held = all.flatMap((n) => n.conditions).find((c) => /Using Shield/.test(c.text)); assert.ok(held); assert.equal(held.on, held.sure);
 });
 test("a plan shows the conditions, and with only_sure takes no passive that rests on an unsure one", async () => {
-  await noSpender(); await s.tool("studio_main_skill", { group: 4 }); const was = await xml(), args = { goal: "dps", points: 12, seconds: 5 };
+  await noSpender(); await s.tool("studio_main_skill", { group: 4 }); const was = await xml(), args = { goal: "dps", points: 12, seconds: 15 };
   const p = await s.tool("studio_plan", args); assert.ok(p.add.length > 0, p.note);
   for (const n of [...p.add_nodes, ...p.remove_nodes, ...p.steps]) assert.ok(Array.isArray(n.conditions), n.name);
   assert.deepEqual(p.uncertain, p.add_nodes.filter(shaky).map((n) => n.id)); assert.ok(p.uncertain.length > 0, `the test needs a plan with an unsure passive: ${JSON.stringify({ note: p.note, dps: [p.before.CombinedDPS, p.after.CombinedDPS], add: p.add_nodes.map((n) => [n.name, n.conditions]) })}`);

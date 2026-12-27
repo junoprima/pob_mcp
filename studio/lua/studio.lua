@@ -1597,7 +1597,7 @@ local function slots()
 end
 local function slotNamed(name)
 	for _, s in ipairs(slots()) do if s.slotName == name then return s end end
-	fail("There is no slot " .. tostring(name))
+	fail(tostring(name):find("^Prospero's Coin") and "Prospero's Coins need the passive Prospero's Blade (Assassin)" or "There is no slot " .. tostring(name))
 end
 -- By name also the weapon slots of the sets not held now
 local function slotCalled(name)
@@ -1805,6 +1805,7 @@ local function fits(item, only)
 	for _, s in ipairs(only and { slotCalled(only) } or slots()) do
 		if build.itemsTab:IsItemValidForSlot(item, s.slotName) then out[#out + 1] = s end
 	end
+	if #out == 0 and not only and item.base.type == "Prospero's Coin" then slotNamed("Prospero's Coin 1") end
 	if #out == 0 then fail(only and "This item does not fit " .. only or "No slot of this build takes this item") end
 	return out
 end
@@ -1949,6 +1950,7 @@ end
 function M.uniques(a)
 	need()
 	local slot = slotNamed(a.slot)
+	if slot.slotName:find("^Prospero's Coin") then return M.describe.coins(slot, a) end
 	local calc, base, rows, q = build.calcsTab:GetMiscCalculator(), pick(build.calcsTab.mainOutput), array({}), (a.query or ""):lower()
 	local charm = slot.slotName:find("^Charm") ~= nil
 	local worn, giver = {}, charm and charmSource()
@@ -2847,6 +2849,51 @@ do
 end
 for k, v in pairs({ groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig,
 	conditions = conditionsOf, config_hints = configHints, needs_config = needsConfig }) do M.describe[k] = v end
+-- There are no unique Prospero's Coins: the best pairs of prefix and suffix instead. Each mod is tried alone first, then
+-- the strongest with each other; with a query, the mods it names with the strongest of the other kind
+function M.describe.coins(slot, a)
+	local calc, base, blank = build.calcsTab:GetMiscCalculator(), pick(build.calcsTab.mainOutput), newItem({ base = "Prospero's Coin" })
+	local q, alone, rows, seen = (a.query or ""):lower(), { Prefix = {}, Suffix = {} }, array({}), {}
+	local function coin(ids)
+		local item = copyOf(blank)
+		setMods(item, ids)
+		return item, pick(calc({ repSlotName = slot.slotName, repItem = item }))
+	end
+	for _, f in pairs(bestTiers(blank, {}, function(mod) return alone[mod.type] ~= nil end)) do
+		local ok, _, p = pcall(coin, { f.id })
+		if ok then table.insert(alone[f.mod.type], { id = f.id, group = f.mod.group, name = f.id, hit = clean(table.concat(f.mod, "\n")):lower():find(q, 1, true), dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0 }) end
+	end
+	local function pair(x, y)
+		local key = x.id .. "+" .. y.id
+		if seen[key] or x.group == y.group then return end
+		seen[key] = true
+		local ok, item, p = pcall(coin, { x.id, y.id })
+		if not ok then return end
+		local mods, dead = array({}), array({})
+		for i, l in ipairs(item.explicitModLines) do
+			mods[i] = clean(itemLib.applyRange(l.line, l.range or 0.5, l.valueScalar))
+			if l.extra or not l.modList or #l.modList == 0 then dead[#dead + 1] = mods[i] end
+		end
+		rows[#rows + 1] = { text = item:BuildRaw(), name = item.baseName, base = item.baseName, type = item.type, rarity = item.rarity, level = 0, mods = mods, not_counted = dead, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base), runs_out = M.describe.runs_out(p, base) }
+	end
+	for _, list in pairs(alone) do table.sort(list, better(a.goal)) end
+	if q == "" then
+		for i = 1, math.min(7, #alone.Prefix) do for k = 1, math.min(8, #alone.Suffix) do pair(alone.Prefix[i], alone.Suffix[k]) end end
+	else
+		for kind, list in pairs(alone) do
+			local other, hits = alone[kind == "Prefix" and "Suffix" or "Prefix"], 0
+			for _, x in ipairs(list) do
+				if x.hit and hits < 10 then
+					hits = hits + 1
+					for k = 1, math.min(3, #other) do if kind == "Prefix" then pair(x, other[k]) else pair(other[k], x) end end
+				end
+			end
+		end
+	end
+	local by = better(a.goal)
+	table.sort(rows, function(x, y) if x.dps ~= y.dps or x.ehp ~= y.ehp then return by(x, y) end return x.text < y.text end)
+	return { slot = slot.slotName, dps = base.CombinedDPS or 0, ehp = base.TotalEHP or 0, total = #rows, prefixes = #alone.Prefix, suffixes = #alone.Suffix, results = rows }
+end
 -- Whether the build can keep going, what it lacks to use what it wears, the hit that kills it first, and PoB's own warnings
 function M.describe.upkeep()
 	local o, lacks, weakest = build.calcsTab.mainOutput, array({})

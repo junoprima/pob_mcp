@@ -720,3 +720,9 @@ PoB ยังไม่มีบิลด์ที่เซฟไว้	PoB has n
  อย่าง	 thing(s)
 ไหว	Yes
 ที่เพิ่งเปลี่ยนไป ทำให้	The last change: 
+เหรียญ Prospero's Coin ใส่ได้เมื่ออัป Prospero's Blade ในผัง Assassin แล้ว	A Prospero's Coin can be worn once Prospero's Blade is taken on the Assassin tree
+ค้นหาเหรียญด้วย mod เช่น Poison	Find a coin by mod, for example Poison
+เหรียญที่คุ้มสุดกับบิลด์นี้ จับคู่จาก Prefix 	The best coins for this build, paired from 
+ แบบกับ Suffix 	 prefixes and 
+ แบบ คิดที่ค่า roll กลาง เป็นเป้าไว้หา ไม่ได้แปลว่ามีเหรียญนี้อยู่จริง ถ้ามีเหรียญแล้ว วางข้อความในช่องลองไอเทมได้	 suffixes at middle rolls. They are targets to look for, not coins known to exist. If you have a coin, paste its text in the item box
+ไม่มี mod ของเหรียญที่ตรงกับคำค้น	No coin mod matches the search
