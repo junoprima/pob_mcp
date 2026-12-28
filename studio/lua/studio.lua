@@ -280,9 +280,27 @@ do
 		if dps and not out.StudioMinionDPS then out.StudioMinionDPS, out.CombinedDPS = dps, (out.CombinedDPS or 0) + dps end
 		return out
 	end
+	-- A skill PoB shows as damage per use has one average hit for CombinedDPS: speed and ailments would be worth nothing in
+	-- every ranking. It gets the sum every other skill has: hits per second, Impale, damage over time
+	local function perSecond(calcs)
+		if calcs.studioPerSecond then return end
+		calcs.studioPerSecond = true
+		local offence = calcs.offence
+		function calcs.offence(env, actor, skill, ...)
+			local res = { offence(env, actor, skill, ...) }
+			local o, d = actor.output, skill and skill.skillData
+			local rate = o and (o.HitSpeed or o.Speed)
+			-- Warcries at their maximum hit: the player asked to see one hit
+			if d and d.showAverage and (rate or 0) > 0 and (o.TotalDPS or 0) > 0 and not skill.skillModList:Flag(nil, "Condition:WarcryMaxHit") then
+				o.CombinedDPS = (o.TotalDPS + (o.ImpaleDPS or 0) * rate + (o.TotalDotDPS or 0)) * math.max(1, o.CullMultiplier or 1) * (o.ReservationDpsMultiplier or 1)
+			end
+			return unpack(res)
+		end
+	end
 	function class:BuildOutput(...)
 		local calcs = self.calcs
 		squire.hook(calcs)
+		perSecond(calcs)
 		-- PoB makes this function anew for every build it opens
 		if calcs.getMiscCalculator ~= calcs.studioMinion then
 			local first = calcs.getMiscCalculator
