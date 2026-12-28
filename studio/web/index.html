@@ -18,6 +18,7 @@
 <aside id="side" class="glass" aria-label="ตัวเลขและการปรับบิลด์">
   <label id="skillbox">สกิลหลัก<select id="skill"></select></label>
   <div id="hero"></div>
+  <div id="minionBox" hidden></div>
   <div id="keepBox"></div>
   <div id="res"></div>
   <dl id="more"></dl>
@@ -40,7 +41,7 @@
     <form id="newSkill" class="pair"><input id="skillName" list="skills" placeholder="เพิ่มสกิล เช่น Spark" aria-label="ชื่อสกิลที่จะเพิ่ม"><button>เพิ่ม</button></form><datalist id="skills"></datalist></section>
   <section id="items" role="tabpanel" aria-labelledby="tabItems" data-tab="items">
     <div id="itemSets" role="group" aria-label="เซ็ตของ"></div>
-    <div id="doll"></div><h3 id="bitsHead" hidden></h3><div id="bits"></div><div id="arms" role="group" aria-label="อาวุธทุกเซ็ต"></div><div id="handNote" role="status"></div><div id="affinity"></div><p id="charmNote" hidden></p><div id="emptyNote" hidden><p>บิลด์นี้ไม่ได้ใส่ขวดและ Charm กดที่ช่องเพื่อเลือกเอง หรือดึงจากบิลด์ที่เซฟไว้ ถ้าในเกมใส่อยู่ ลองคัดลอกโค้ดมาวางใหม่</p><form id="fromSaved" class="pair wide" hidden><select id="savedFrom" aria-label="บิลด์ที่จะดึงขวดและ Charm มา"></select><button>ดึงมาใส่</button></form></div><p id="wsNote" hidden></p>
+    <div id="doll"></div><h3 id="bitsHead" hidden></h3><div id="bits"></div><div id="arms" role="group" aria-label="อาวุธทุกเซ็ต"></div><div id="handNote" role="status"></div><div id="squire" hidden></div><datalist id="squireSkills"></datalist><div id="affinity"></div><p id="charmNote" hidden></p><div id="emptyNote" hidden><p>บิลด์นี้ไม่ได้ใส่ขวดและ Charm กดที่ช่องเพื่อเลือกเอง หรือดึงจากบิลด์ที่เซฟไว้ ถ้าในเกมใส่อยู่ ลองคัดลอกโค้ดมาวางใหม่</p><form id="fromSaved" class="pair wide" hidden><select id="savedFrom" aria-label="บิลด์ที่จะดึงขวดและ Charm มา"></select><button>ดึงมาใส่</button></form></div><p id="wsNote" hidden></p>
     <h2>ลองไอเทมก่อนใส่</h2><textarea id="itemText" aria-label="ข้อความไอเทม" placeholder="ในเกมภาษาอังกฤษ ชี้ไอเทมแล้วกด Ctrl+C นำมาวางตรงนี้"></textarea><div id="itemResult"></div></section>
 </aside>
 

@@ -726,3 +726,34 @@ PoB ยังไม่มีบิลด์ที่เซฟไว้	PoB has n
  แบบกับ Suffix 	 prefixes and 
  แบบ คิดที่ค่า roll กลาง เป็นเป้าไว้หา ไม่ได้แปลว่ามีเหรียญนี้อยู่จริง ถ้ามีเหรียญแล้ว วางข้อความในช่องลองไอเทมได้	 suffixes at middle rolls. They are targets to look for, not coins known to exist. If you have a coin, paste its text in the item box
 ไม่มี mod ของเหรียญที่ตรงกับคำค้น	No coin mod matches the search
+ดาเมจมินเนี่ยน (ต่อตัว)	Minion damage (each)
+มินเนี่ยน	Minion
+PoB ไม่มีตัวเลขของ 	PoB has no numbers for 
+ ดาเมจและเลือดของตัวนี้จึงไม่อยู่ในหน้านี้ ไม่ได้แปลว่าเป็น 0	, so its damage and Life are not on this page. That does not mean they are 0
+ท่าของมินเนี่ยน	Skill of the minion
+จำนวนสูงสุด	Most at once
+จำนวน	How many
+ลดจำนวนมินเนี่ยน	One minion fewer
+เพิ่มจำนวนมินเนี่ยน	One minion more
+แต่ละตัวจอง Spirit	Each reserves Spirit
+ดาเมจรวมทุกตัว	Damage of all together
+ถ้าทุกตัวตีเป้าเดียวกันตลอด	If all hit the same target all the time
+ท่าที่ใช้คิด	Skill measured
+เลือดต่อตัว	Life of each
+ตายแล้วกลับมาใน	Back after dying in
+เป็นค่าประมาณ: PoB ยังไม่มีตัวเลขของ Squire จึงคิดด้วยระบบมินเนี่ยนของ PoB กับค่าพื้นฐานจาก poe2db และนับดาเมจอาวุธเต็ม ใช้เทียบของกับเจมได้ดีกว่าเทียบกับตัวเลขในเกม	An estimate: PoB has no numbers for the Squire yet, so they come from PoB's minion engine with the base values of poe2db and the full damage of his weapon. Better for comparing gear and gems than against the numbers in game
+ดาเมจของ Squire	Squire damage
+More Damage จากใช้หลายสกิล	More Damage from different skills
+คิดว่าใช้ครบทุกสกิลใน 8 วินาที	As if he uses every skill within 8 seconds
+สกิลให้ Squire เช่น Boneshatter	Skill for the Squire, e.g. Boneshatter
+ใส่สกิล	Add skill
+สกิลของ Squire: ท่าโจมตีระยะประชิด Warcry หรือ Mark	Skill of the Squire: a Melee Attack, Warcry or Mark
+สกิลและซัพพอร์ตของ Squire 	Skills and supports of the Squire 
+โล่	a shield
+อาวุธสองมือข้างละชิ้น	a weapon in each hand
+ ต้องการ 	 needs 
+ Squire มี 	, the Squire has 
+ของที่ Squire ใส่ (เลเวล 	Gear of the Squire (level 
+ดูดาเมจของ Squire	Show the Squire's damage
+ · สกิลและซัพพอร์ต 	 · skills and supports 
+ใส่สกิลให้ Squire	Give the Squire skills

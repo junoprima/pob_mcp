@@ -26,6 +26,254 @@ do
 end
 local function clean(s) return (tostring(s or ""):gsub("%^x%x%x%x%x%x%x", ""):gsub("%^%d", "")) end
 local function array(t) return setmetatable(t, { __jsontype = "array" }) end
+-- The Squire of the Knight. PoB has his gem but not him, so he is made here of what PoB's minion engine takes: his gear is an
+-- item set of his own, his skills are the gems in the group of Summon Squire. His base values are those of poe2db.tw/us/Squire
+local squire = { id = "SquireCompanionPlayer", title = "Squire (PoE2 Studio)", slots = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots" }, uses = {} }
+do
+	local ATTRIBUTES = { "Str", "Dex", "Int" }
+	for _, k in ipairs(squire.slots) do squire.uses[k] = true end
+	data.minions.StudioSquire = { name = "Squire", monsterTags = {}, life = 0.1, fireResist = 0, coldResist = 0, lightningResist = 0, chaosResist = 0, damage = 0.45, damageSpread = 0.2, attackTime = 1, attackRange = 6, accuracy = 1, critChance = 5, skillList = {}, modList = {} }
+	local his = data.skills[squire.id]
+	if his then his.minionList, his.minionHasItemSet, his.minionUses = { "StudioSquire" }, true, squire.uses end
+	local function effect(gem) return gem.gemData and gem.gemData.grantedEffect or gem.grantedEffect or {} end
+	function squire.group(b)
+		for i, g in ipairs((b or build).skillsTab.socketGroupList) do for _, gem in ipairs(g.gemList) do if effect(gem).id == squire.id then return g, i end end end
+	end
+	-- Kept out of the list of sets, so that it is not one of the player's
+	function squire.set(tab)
+		tab = tab or build.itemsTab
+		for _, set in pairs(tab.itemSets) do if set.title == squire.title then return set end end
+		return tab:CreateItemSet(nil, squire.title)
+	end
+	function squire.item(slot, tab)
+		tab = tab or build.itemsTab
+		return tab.items[squire.set(tab)[slot].selItemId]
+	end
+	function squire.put(slot, id)
+		local tab, set = build.itemsTab, squire.set()
+		set[slot].selItemId = id
+		local other = squire.item("Weapon 2")
+		if other and not tab:IsItemValidForSlot(other, "Squire Weapon 2") then set["Weapon 2"].selItemId = 0 end
+	end
+	function squire.slot(name)
+		local slot = tostring(name):match("^Squire (.+)$")
+		if not slot or not squire.uses[slot] or not squire.group() then return end
+		return { slotName = name, selItemId = squire.set()[slot].selItemId, SetSelItemId = function(s, id) squire.put(slot, id); s.selItemId = squire.set()[slot].selItemId end }
+	end
+	local tabs = common.classes.ItemsTab
+	local valid, save, load = tabs.IsItemValidForSlot, tabs.Save, tabs.Load
+	function tabs:IsItemValidForSlot(item, name, ...)
+		local slot = name:match("^Squire (.+)$")
+		if not slot then return valid(self, item, name, ...) end
+		if not squire.uses[slot] then return false end
+		local w = data.weaponTypeInfo[item.type]
+		if slot:find("^Weapon") and not (w and w.melee and item.type ~= "Talisman") and not (item.base.armour and item.type ~= "Focus") then return false end
+		return valid(self, item, slot, squire.set(self))
+	end
+	function tabs:Save(...)
+		local set, used = squire.set(self), false
+		for _, k in ipairs(squire.slots) do used = used or set[k].selItemId ~= 0 end
+		if used then table.insert(self.itemSetOrderList, set.id) end
+		local out = save(self, ...)
+		if used then table.remove(self.itemSetOrderList) end
+		return out
+	end
+	function tabs:Load(...)
+		local out = load(self, ...)
+		for i = #self.itemSetOrderList, 1, -1 do if self.itemSets[self.itemSetOrderList[i]].title == squire.title then table.remove(self.itemSetOrderList, i) end end
+		return out
+	end
+	-- "Melee Attacks, Warcries and Marks" with "Non-Talisman Melee Martial Weapons"
+	function squire.can_use(ge)
+		local t = ge.skillTypes or {}
+		if ge.support or ge.fromItem or ge.fromTree or ge.hideFromSideBar or t[SkillType.Minion] or not (t[SkillType.Warcry] or t[SkillType.Mark] or t[SkillType.Attack] and t[SkillType.Melee]) then return false end
+		for kind in pairs(ge.weaponTypes or { Any = true }) do
+			local w = data.weaponTypeInfo[kind]
+			if kind == "Any" or w and w.melee and kind ~= "Talisman" and kind ~= "None" then return true end
+		end
+		return false
+	end
+	-- What he has not in his hands for a skill
+	function squire.unarmed_for(ge, tab)
+		local one, two = squire.item("Weapon 1", tab), squire.item("Weapon 2", tab)
+		if ge.skillTypes[SkillType.RequiresShield] then return not (two and two.base.armour) and "a shield" or nil end
+		if ge.skillTypes[SkillType.DualWieldOnly] and not (two and two.base.weapon) then return "two weapons" end
+		if not ge.weaponTypes or ge.weaponTypes[one and one.type or "None"] then return end
+		local w, names = one and one.weaponData and one.weaponData[1], {}
+		for kind in pairs(ge.weaponTypes) do
+			local info = data.weaponTypeInfo[kind]
+			if w and w.countsAsAll1H and info and info.oneHand and info.melee and kind ~= "None" then return end
+			if info and kind ~= "None" then names[#names + 1] = kind end
+		end
+		table.sort(names)
+		return table.concat(names, " / ")
+	end
+	-- The skills he uses: the first one of each gem
+	function squire.gems(g)
+		local out = {}
+		for _, gem in ipairs(g.gemList) do local ge = effect(gem); if gem.enabled ~= false and ge.id ~= squire.id and ge.skillTypes and squire.can_use(ge) then out[#out + 1] = gem end end
+		return out
+	end
+	-- What his gem gives him. Every skill he has a weapon for counts as used within the 8 seconds
+	local function modsOf(skill, gems, tab)
+		local e, out, count = skill.activeEffect, new("ModList"):ModList(), 0
+		local set = e.grantedEffect.statSets[1]
+		local all = ((set.levels[e.level] or {})[1] or 0) + math.min(20, e.quality or 0)
+		for _, k in ipairs(ATTRIBUTES) do out:NewMod(k, "BASE", all, "Summon Squire") end
+		for _, gem in ipairs(skill.socketGroup.gemList) do
+			local gd, needs = gem.gemData or {}, {}
+			if gem.enabled ~= false and effect(gem).id ~= squire.id then
+				for _, k in ipairs(ATTRIBUTES) do if (gd["req" .. k] or 0) > 0 then needs[#needs + 1] = k end end
+				for _, k in ipairs(needs) do out:NewMod(k, "BASE", #needs == 1 and 50 or 25, "Socketed Gem") end
+			end
+		end
+		for _, gem in ipairs(gems) do if not squire.unarmed_for(effect(gem), tab) then count = count + 1 end end
+		out:NewMod("ElementalResist", "BASE", 30, "Summon Squire")
+		out:NewMod("DamageTaken", "MORE", -80, "Summon Squire")
+		out:NewMod("Damage", "MORE", 20 * count, "Different Skills used")
+		return out, 20 * count
+	end
+	function squire.hook(calcs)
+		if calcs.studioSquire then return end
+		calcs.studioSquire = true
+		local env, build_mods, make, create = calcs.initEnv, calcs.buildActiveSkillModList, calcs.createMinionSkills, calcs.createActiveSkill
+		-- The skills in his group are his, not the player's
+		function calcs.initEnv(b, ...)
+			local g, off = squire.group(b), {}
+			for _, gem in ipairs(g and g.gemList or {}) do local ge = effect(gem); if gem.enabled and ge.id ~= squire.id and not ge.support then off[#off + 1] = gem; gem.enabled = false end end
+			local res = { pcall(env, b, ...) }
+			for _, gem in ipairs(off) do gem.enabled = true end
+			if not res[1] then error(res[2], 0) end
+			return unpack(res, 2, 5)
+		end
+		function calcs.buildActiveSkillModList(e, skill, ...)
+			local ae = skill.activeEffect
+			if ae.grantedEffect.id ~= squire.id then return build_mods(e, skill, ...) end
+			local id, levels = squire.set(e.build.itemsTab).id, data.minionLevelTable
+			local at, was = ae.level, levels[ae.level]
+			ae.srcInstance.skillMinionItemSet, ae.srcInstance.skillMinionItemSetCalcs, levels[at] = id, id, e.build.characterLevel - 1
+			local ok, err = pcall(build_mods, e, skill, ...)
+			levels[at] = was
+			if not ok then error(err, 0) end
+		end
+		function calcs.createMinionSkills(e, skill)
+			if skill.activeEffect.grantedEffect.id ~= squire.id or not skill.socketGroup then return make(e, skill) end
+			local gems, ids = squire.gems(skill.socketGroup), {}
+			for i, gem in ipairs(gems) do ids[i] = effect(gem).id end
+			local mods, more = modsOf(skill, gems, e.build.itemsTab)
+			skill.studioGems, skill.studioAt, skill.studioMore = gems, 0, more
+			skill.minion.minionData = setmetatable({ skillList = ids, modList = mods }, { __index = data.minions.StudioSquire })
+			return make(e, skill)
+		end
+		function calcs.createActiveSkill(ae, supports, e, actor, group, summon)
+			if not summon or not summon.studioGems then return create(ae, supports, e, actor, group, summon) end
+			summon.studioAt = summon.studioAt + 1
+			local gem, ge, key = summon.studioGems[summon.studioAt], ae.grantedEffect, e.mode == "CALCS" and "statSetCalcs" or "statSet"
+			if gem then
+				ae.level, ae.quality = math.max(1, math.min(#ge.levels, (gem.level or 1) + (gem.corruptLevel or 0))), gem.quality or 0
+				ae[key].index = calcs.resolveStatSetIndex(ge, gem[key], ge.id)
+			end
+			-- PoB asks whether a support fits the skill that makes a minion; his supports have to fit his own skill
+			local own = setmetatable({ skillTypes = copyTable(ge.skillTypes), minionSkillTypes = false }, { __index = summon })
+			local made = create(ae, supports, e, actor, group, own)
+			if gem and squire.unarmed_for(ge, e.build.itemsTab) then ae[key].skillFlags.disable = true end
+			return made
+		end
+	end
+	-- An item tried in one of his slots goes into his set for that calculation
+	function squire.try(calc, override, ...)
+		local slot = override and tostring(override.repSlotName):match("^Squire (.+)$")
+		if not slot then return calc(override, ...) end
+		local tab, set, rest = build.itemsTab, squire.set(), {}
+		local one, two = set["Weapon 1"].selItemId, set["Weapon 2"].selItemId
+		local was = set[slot].selItemId
+		for k, v in pairs(override) do if k ~= "repSlotName" and k ~= "repItem" then rest[k] = v end end
+		tab.items[-1] = override.repItem
+		local ok, out = pcall(function(...) squire.put(slot, override.repItem and -1 or 0); return calc(rest, ...) end, ...)
+		set["Weapon 1"].selItemId, set["Weapon 2"].selItemId = one, two
+		set[slot].selItemId, tab.items[-1] = was, nil
+		if not ok then error(out, 0) end
+		return out
+	end
+	-- He as the page shows him; nothing for a character without him
+	function squire.describe(describeItem)
+		local g, at = squire.group()
+		if not g then return nil end
+		local tab, player, skill = build.itemsTab, build.calcsTab.mainEnv.player, nil
+		for _, s in ipairs(player.activeSkillList) do if s.activeEffect.grantedEffect.id == squire.id then skill = s end end
+		local level = math.max(1, build.characterLevel - 1)
+		local out = { group = at, level = level, more = skill and skill.studioMore or 0, sockets = { used = #g.gemList - 1, max = squire.sockets() }, attributes = {}, items = array({}), lacks = array({}) }
+		local db = new("ModDB"):ModDB()
+		db.actor = { output = {}, modDB = db }
+		if skill and skill.minion then for _, m in ipairs(skill.minion.minionData.modList) do db:AddMod(m) end end
+		for i, k in ipairs(squire.slots) do
+			local item = squire.item(k)
+			out.items[i] = describeItem(squire.slot("Squire " .. k))
+			if item then db:AddList(item.modList or item.slotModList[k == "Weapon 2" and 2 or 1]) end
+		end
+		local gains = player.modDB
+		for k, word in pairs({ Str = "Strength", Dex = "Dexterity" }) do
+			if gains:Flag(nil, word .. "AddedToCompanions") then db:NewMod(k, "BASE", player.output[k] or 0, "Player") end
+			if gains:Flag(nil, word .. "AddedToMinions") then db:NewMod(k, "BASE", player.output[k] or 0, "Player") end
+		end
+		if gains:Flag(nil, "HalfStrengthAddedToMinions") then db:NewMod("Str", "BASE", (player.output.Str or 0) * 0.5, "Player") end
+		for _, k in ipairs(ATTRIBUTES) do out.attributes[k] = math.floor(calcLib.val(db, k) + 0.5) end
+		local function lack(what, name, need, have) if (need or 0) > have then table.insert(out.lacks, { what = what, name = clean(name), need = need, have = have }) end end
+		for _, k in ipairs(squire.slots) do
+			local item = squire.item(k)
+			local r = item and item.requirements or {}
+			lack("level", item and (item.title or item.name), r.level, level)
+			for _, x in ipairs(ATTRIBUTES) do lack(x, item and (item.title or item.name), r[x:lower() .. "Mod"], out.attributes[x]) end
+		end
+		for _, gem in ipairs(squire.gems(g)) do
+			local gone = squire.unarmed_for(effect(gem))
+			if gone then table.insert(out.lacks, { what = "weapon", name = effect(gem).name, needs = gone }) end
+			lack("level", effect(gem).name, gem.reqLevel, level)
+			for _, x in ipairs(ATTRIBUTES) do lack(x, effect(gem).name, gem["req" .. x], out.attributes[x]) end
+		end
+		return out
+	end
+	-- What only measures an item for one of his slots does it with him as the main skill, whatever that is now
+	local MEASURES = { try_item = true, uniques = true, item_options = true, edit_item = true, item_tip = true }
+	function squire.call(fn, a)
+		local _, his = squire.group(name and build or { skillsTab = { socketGroupList = {} } })
+		if not his or not MEASURES[fn] or not tostring(a.slot):find("^Squire ") then return M[fn](a) end
+		local main = build.mainSocketGroup
+		local function show(i) if build.mainSocketGroup ~= i then build.mainSocketGroup = i; build.buildFlag = true; runCallback("OnFrame") end end
+		local ok, res = pcall(function() show(his); squire.looked = true; return M[fn](a) end)
+		squire.looked = false
+		show(main)
+		if not ok then error(res, 0) end
+		return res
+	end
+	function squire.sockets() return build.characterLevel >= 90 and 6 or 5 end
+end
+-- PoB keeps the damage of a minion apart from the player's, so a minion skill has a DPS of 0. Everything here ranks by one
+-- number: the sum of both, as PoB's own power report has it. It is the damage of one minion
+do
+	local class = common.classes.CalcsTab
+	local built = class.BuildOutput
+	local function withMinion(out)
+		local dps = type(out) == "table" and type(out.Minion) == "table" and out.Minion.CombinedDPS
+		if dps and not out.StudioMinionDPS then out.StudioMinionDPS, out.CombinedDPS = dps, (out.CombinedDPS or 0) + dps end
+		return out
+	end
+	function class:BuildOutput(...)
+		local calcs = self.calcs
+		squire.hook(calcs)
+		-- PoB makes this function anew for every build it opens
+		if calcs.getMiscCalculator ~= calcs.studioMinion then
+			local first = calcs.getMiscCalculator
+			function calcs.getMiscCalculator(...)
+				local calc, base = first(...)
+				return function(...) return withMinion(squire.try(calc, ...)) end, withMinion(base)
+			end
+			calcs.studioMinion = calcs.getMiscCalculator
+		end
+		built(self, ...)
+		withMinion(self.mainOutput)
+	end
+end
 -- PoB keeps what a radius jewel gives between calculations, and gives the first passive in its circle the lines of the jewel
 -- that was there before: a jewel tried in a socket then has other numbers than the same jewel worn. So it is forgotten then
 local function freshRadius(calcs)
@@ -116,6 +364,12 @@ local function pick(out)
 	local t = {}
 	for _, k in ipairs(STATS) do t[k] = num(out[k]) or (type(out.MainHand) == "table" and num(out.MainHand[k])) or nil end
 	t.HitRate = num(out.HitSpeed) or t.Speed
+	if (out.StudioMinionDPS or 0) > 0 and out.StudioMinionDPS == out.CombinedDPS then
+		for _, k in ipairs({ "AverageHit", "Speed", "CritChance", "AverageBurstDamage" }) do t[k] = num(out.Minion[k]) or (type(out.Minion.MainHand) == "table" and num(out.Minion.MainHand[k])) or nil end
+		t.HitRate = num(out.Minion.HitSpeed) or t.Speed
+	end
+	-- Gear of the Squire is judged by what he can take
+	if squire.looked and out.Minion then t.TotalEHP = num(out.Minion.TotalEHP) end
 	for _, p in ipairs(poolsOf(out)) do t[p.pool .. "Net"], t[p.pool .. "Lasts"] = p.net, p.lasts end
 	return t
 end
@@ -458,7 +712,7 @@ function M.state()
 	for i, g in ipairs(build.skillsTab.socketGroupList) do skills[i] = clean(g.displayLabel or g.label) end
 	return {
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
-		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), upkeep = M.describe.upkeep(), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
+		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), upkeep = M.describe.upkeep(), minion = M.describe.minion(), squire = squire.describe(M.describe.item), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
 		points = points(), config = M.describe.config(), skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
 		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), gem_conflicts = M.describe.gem_conflicts(), affinities = M.describe.affinities(), weapons = M.describe.weapons(), empty_hands = M.describe.empty_hands(), config_hints = M.describe.config_hints(), item_sets = M.describe.sets(), jewel_radii = M.describe.jewel_radii(), timeless = M.describe.timeless(),
 		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = setCount(),
@@ -597,8 +851,19 @@ end
 function M.main_skill(a)
 	need()
 	if not build.skillsTab.socketGroupList[a.group] then fail("There is no skill group " .. tostring(a.group)) end
+	local was = build.mainSocketGroup
 	build.mainSocketGroup = a.group
 	recalc()
+	if a.minion_skill then
+		local main = build.calcsTab.mainEnv.player.mainSkill
+		if not main.minion or not main.minion.activeSkillList[a.minion_skill] then
+			build.mainSocketGroup = was
+			recalc()
+			fail("The minion of this group has no skill " .. a.minion_skill)
+		end
+		main.activeEffect.srcInstance.skillMinionSkill = a.minion_skill
+		recalc()
+	end
 	return M.state()
 end
 -- Which attribute taken attribute passives give
@@ -924,7 +1189,6 @@ function M.plan(a)
 end
 
 -- ---------- gems
-local MAX_SUPPORTS = 5
 local function group(i) return build.skillsTab.socketGroupList[tonumber(i) or -1] or fail("There is no skill group " .. tostring(i)) end
 local function gemName(g) return g.gemData and g.gemData.name or g.nameSpec or "" end
 local function effect(g) return g.gemData and g.gemData.grantedEffect or g.grantedEffect end
@@ -951,6 +1215,32 @@ local function supports(g)
 	for _, gem in ipairs(g.gemList) do local ge = effect(gem); if ge and ge.support then c = c + 1 end end
 	return c
 end
+-- Why there is no room for one more; nil when there is
+function squire.full(g)
+	if g == squire.group() then return #g.gemList - 1 >= squire.sockets() and "he Squire has only " .. squire.sockets() .. " sockets, for his skills and their supports: replace one" or nil end
+	return supports(g) >= 5 and "his skill already has 5 supports: replace one" or nil
+end
+-- The gem to add to a group: a support, or for the Squire also a skill
+function squire.gem(g, a)
+	local ok, gd = pcall(findGem, a.add, true)
+	if not ok then
+		if g ~= squire.group() then error(gd, 0) end
+		gd = findGem(a.add, false)
+		if not squire.can_use(gd.grantedEffect) then fail("The Squire can only use Melee Attacks, Warcries and Marks") end
+		for i, x in ipairs(g.gemList) do if i ~= a.index and gemName(x) == gd.name then fail("The Squire already has " .. gd.name) end end
+	end
+	local new = newGem(gd, a.level, a.quality)
+	-- The highest level he can use, being below the player's
+	if not ok and not a.level then for n = new.level, 1, -1 do new.level = n; if gd.grantedEffect.levels[n].levelRequirement <= math.max(1, build.characterLevel - 1) then break end end end
+	return new
+end
+-- For the Squire's group also what fits one of his skills
+function squire.supports(ge, s)
+	if calcLib.canGrantedEffectSupportActiveSkill(ge, s) then return true end
+	for _, his in ipairs(s.studioGems and s.minion.activeSkillList or {}) do if calcLib.canGrantedEffectSupportActiveSkill(ge, his) then return true end end
+	return false
+end
+local function isGranted(g, gem) return gem and not (effect(gem) or {}).support and (g ~= squire.group() or effect(gem).id == squire.id) end
 local function describeGroups()
 	local out = array({})
 	for i, g in ipairs(build.skillsTab.socketGroupList) do
@@ -1026,12 +1316,12 @@ local function gemConflicts()
 	return out
 end
 
-function M.gem_names()
+function M.gem_names(a)
 	need()
 	local out, seen = array({}), {}
 	for _, gd in pairs(build.data.gems) do
 		local ge = gd.grantedEffect
-		if ge and not ge.support and not ge.fromItem and not ge.fromTree and not ge.hideFromSideBar and not seen[gd.name] then seen[gd.name] = true; out[#out + 1] = gd.name end
+		if ge and not ge.support and not ge.fromItem and not ge.fromTree and not ge.hideFromSideBar and not seen[gd.name] and (not (a and a.squire) or squire.can_use(ge)) then seen[gd.name] = true; out[#out + 1] = gd.name end
 	end
 	table.sort(out)
 	return out
@@ -1058,16 +1348,22 @@ function M.gem(a)
 			if a.weapon_set > 0 and g["set" .. a.weapon_set] == false or build.skillsTab:GetSocketGroupWeaponSet(g) ~= a.weapon_set and a.weapon_set > 0 then fail("This skill cannot be used with the weapons of set " .. a.weapon_set) end
 			return
 		end
+		if a.count then
+			if a.count < 1 or a.count > 50 then fail("count is 1 to 50") end
+			local skill
+			for _, x in ipairs(g.gemList) do if not (effect(x) or {}).support then skill = skill or x end end
+			if g.source then g.groupCount = a.count elseif skill then skill.count = a.count else fail("This group has no skill") end
+			return
+		end
 		local gem = a.index and (g.gemList[a.index] or fail("There is no gem " .. a.index .. " in this group"))
-		local isSkill = gem and not (effect(gem) or {}).support
+		local isSkill = isGranted(g, gem)
 		if g.source and isSkill and (a.add or a.remove or a.level or a.quality) then fail("An item grants this skill: only its supports can be changed") end
 		if g.source and not effect(g.gemList[1] or {}) then fail("This group has no skill to support") end
 		if a.add then
 			if isSkill then fail("Gem " .. a.index .. " is the skill itself: a support cannot take its place") end
-			local new = newGem(findGem(a.add, true), a.level, a.quality)
-			local stop = blockers(new, g, a.group, a.index or #g.gemList + 1)[1]
-			if not gem and supports(g) >= MAX_SUPPORTS then
-				local full = "his skill already has " .. MAX_SUPPORTS .. " supports: replace one"
+			local new = squire.gem(g, a)
+			local stop, full = blockers(new, g, a.group, a.index or #g.gemList + 1)[1], not gem and squire.full(g)
+			if full then
 				fail(stop and stop.kind ~= "same_gem" and stop.text .. ". And t" .. full or "T" .. full)
 			end
 			if stop then fail(stop.text) end
@@ -1339,7 +1635,7 @@ local function suggestFor(a)
 		for _, gd in pairs(build.data.gems) do
 			local ge = gd.grantedEffect
 			if ge and ge.support and not ge.fromItem and not ge.fromTree and not ge.legacy and not inside[gd.name] then
-				for _, s in ipairs(active) do if calcLib.canGrantedEffectSupportActiveSkill(ge, s) then inside[gd.name] = true; cands[#cands + 1] = gd; break end end
+				for _, s in ipairs(active) do if squire.supports(ge, s) then inside[gd.name] = true; cands[#cands + 1] = gd; break end end
 			end
 		end
 		table.sort(cands, function(x, y) return x.name < y.name end)
@@ -1418,7 +1714,7 @@ local function suggestFor(a)
 			for _, w in ipairs(h.why) do if w.kind == "lineage_used" then why = w else bars = bars + 1; places[1] = w.index end end
 			if bars == 0 then
 				if a.replace then places[1] = a.replace end
-				if #places == 0 and supports(g) < MAX_SUPPORTS then places[1] = #g.gemList + 1 end
+				if #places == 0 and not squire.full(g) then places[1] = #g.gemList + 1 end
 				if #places == 0 then for k, x in ipairs(g.gemList) do if (effect(x) or {}).support then places[#places + 1] = k end end end
 			end
 			local top = best(h.gem, places)
@@ -1456,7 +1752,7 @@ local function suggestFor(a)
 			end
 		end
 		if #rows == 0 and not note then note = "None of the " .. #cands .. " supports that fit makes a number of this skill better in PoB" end
-		return { group = at0, skill = label(at0), weapon_set = build.skillsTab:GetSocketGroupWeaponSet(g), mode = mode, replace = a.replace, dps = base.CombinedDPS, expected = num(baseDPS), hits = baseHits, stats = base, full = not a.replace and supports(g) >= MAX_SUPPORTS, tested = #cands + #held, results = rows, blocked = blocked, not_counted = uncounted, used_up = wasted, current = current, note = note, config = M.describe.config() }
+		return { group = at0, skill = label(at0), weapon_set = build.skillsTab:GetSocketGroupWeaponSet(g), mode = mode, replace = a.replace, dps = base.CombinedDPS, expected = num(baseDPS), hits = baseHits, stats = base, full = not a.replace and squire.full(g) ~= nil, tested = #cands + #held, results = rows, blocked = blocked, not_counted = uncounted, used_up = wasted, current = current, note = note, config = M.describe.config() }
 	end)
 end
 
@@ -1529,15 +1825,16 @@ function M.try_gem(a)
 		if a.index and not old then fail("There is no gem " .. a.index .. " in this group") end
 		local blocked = array({})
 		if a.add then
-			if old and not (effect(old) or {}).support then fail("Gem " .. a.index .. " is the skill itself: a support cannot take its place") end
-			gem = newGem(findGem(a.add, true), a.level, a.quality)
+			if isGranted(g, old) then fail("Gem " .. a.index .. " is the skill itself: a support cannot take its place") end
+			gem = squire.gem(g, a)
 			blocked = blockers(gem, g, i, at)
-			if not old and supports(g) >= MAX_SUPPORTS then
-				if #blocked == 0 or blocked[1].kind == "same_gem" then fail("This skill already has " .. MAX_SUPPORTS .. " supports: give the index of the one to replace") end
-				blocked[#blocked + 1] = { kind = "full", text = "This skill already has " .. MAX_SUPPORTS .. " supports" }
+			local full = not old and squire.full(g)
+			if full then
+				if #blocked == 0 or blocked[1].kind == "same_gem" then fail("T" .. full .. ", by its index") end
+				blocked[#blocked + 1] = { kind = "full", text = "T" .. full }
 			end
-			local fits = false
-			for _, s in ipairs(g.displaySkillList or {}) do fits = fits or calcLib.canGrantedEffectSupportActiveSkill(effect(gem), s) end
+			local fits = not effect(gem).support
+			for _, s in ipairs(g.displaySkillList or {}) do fits = fits or squire.supports(effect(gem), s) end
 			if not fits then fail(gemName(gem) .. " cannot support this skill") end
 		elseif old and (a.level or a.quality) then
 			gem = copyTable(old, true)
@@ -1560,7 +1857,7 @@ function M.gem_upgrades(a)
 	need()
 	return asMain(a.group or build.mainSocketGroup, function(g)
 		local i = a.group or build.mainSocketGroup
-		if g.source then fail("An item or passive grants this skill: its gem cannot be raised") end
+		if g.source and g ~= squire.group() then fail("An item or passive grants this skill: its gem cannot be raised") end
 		local _, o = fresh()
 		local base, rows = pick(o), array({})
 		for k, gem in ipairs(g.gemList) do
@@ -1576,7 +1873,7 @@ function M.gem_upgrades(a)
 				local p = pick(out)
 				rows[#rows + 1] = { index = k, name = gemName(gem), what = what, from = gem[what] or 0, to = to, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, stats = p, worse = broken(p, base), runs_out = M.describe.runs_out(p, base) }
 			end
-			if gem.enabled ~= false and ge.levels then
+			if gem.enabled ~= false and ge.levels and ge.id ~= squire.id then
 				if #ge.levels > 1 and (gem.level or 1) < #ge.levels then row("level", (gem.level or 1) + 1) end
 				if not ge.support and (gem.quality or 0) < 20 then row("quality", 20) end
 			end
@@ -1596,11 +1893,15 @@ local function slots()
 	return out
 end
 local function slotNamed(name)
+	local his = squire.slot(name)
+	if his then return his end
 	for _, s in ipairs(slots()) do if s.slotName == name then return s end end
 	fail(tostring(name):find("^Prospero's Coin") and "Prospero's Coins need the passive Prospero's Blade (Assassin)" or "There is no slot " .. tostring(name))
 end
 -- By name also the weapon slots of the sets not held now
 local function slotCalled(name)
+	local his = squire.slot(name)
+	if his then return his end
 	for _, s in ipairs(slots()) do if s.slotName == name then return s end end
 	for _, s in ipairs(build.itemsTab.orderedSlots) do
 		if s.slotName == name and s.weaponSet and s.weaponSet <= setCount() and name:find("^Weapon %d") and not name:find("Jewel") then return s end
@@ -1925,7 +2226,7 @@ function M.item_tip(a)
 	local item, slot
 	if a.unique or a.text then item = readItem(a)
 	else
-		slot = build.itemsTab.slots[a.slot]
+		slot = squire.slot(a.slot) or build.itemsTab.slots[a.slot]
 		item = slot and build.itemsTab.items[slot.selItemId or 0] or fail("There is no item in " .. tostring(a.slot))
 	end
 	local res = { lines = tooltipLines(item, slot), rarity = item.rarity }
@@ -2845,7 +3146,7 @@ do
 		for _, id in ipairs(seen) do measure(id, seen[id]) end
 		return out
 	end
-	M.describe = { option_for = optionFor, rage_lost = rageLost }
+	M.describe = { option_for = optionFor, rage_lost = rageLost, item = describeItem }
 end
 for k, v in pairs({ groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig,
 	conditions = conditionsOf, config_hints = configHints, needs_config = needsConfig }) do M.describe[k] = v end
@@ -2911,6 +3212,25 @@ function M.describe.upkeep()
 	for i, line in ipairs(build.controls.warnings.lines or {}) do warnings[i] = clean(line) end
 	return { pools = poolsOf(o), lacks = lacks, weakest_hit = weakest, warnings = warnings }
 end
+-- The minion of the main skill; nothing for a skill without one. unknown: PoB has no numbers for it
+function M.describe.minion()
+	local env = build.calcsTab.mainEnv
+	local main = env and env.player.mainSkill
+	if not main then return nil end
+	local minion, out = main.minion, env.player.output
+	if not minion or not out.Minion then
+		return main.skillTypes[SkillType.CreatesMinion] and { name = label(build.mainSocketGroup), unknown = true } or nil
+	end
+	local o, skills, chosen = out.Minion, array({}), 1
+	for i, s in ipairs(minion.activeSkillList or {}) do
+		skills[i] = clean(s.activeEffect.grantedEffect.name)
+		if s == minion.mainSkill then chosen = i end
+	end
+	local limit = (out.ActiveMinionLimit or 0) > 0 and num(out.ActiveMinionLimit) or nil
+	local count = limit or (build.calcsTab.calcs.getActiveSkillCount(main))
+	return { name = clean(minion.minionData.name), count = count, limit = limit, dps = num(o.CombinedDPS) or 0, total = num((o.CombinedDPS or 0) * count), life = num(o.Life), ehp = num(o.TotalEHP), energy_shield = num(o.EnergyShield),
+		fire = num(o.FireResist), cold = num(o.ColdResist), lightning = num(o.LightningResist), chaos = num(o.ChaosResist), revive = num(out.MinionRevivalSpeed), skills = skills, skill = chosen }
+end
 -- The pools that would be empty within a minute, and sooner than before
 function M.describe.runs_out(after, before)
 	local list = array({})
@@ -2923,7 +3243,12 @@ end
 -- The whole panel at the left of PoB, as it shows it: label and value, a title without a value
 function M.numbers()
 	need()
-	local rows = array({})
+	local rows, out = array({}), build.calcsTab.mainOutput
+	-- PoB's own number while it draws, without the minion's in the player's
+	local sum = out.CombinedDPS
+	if out.StudioMinionDPS then out.CombinedDPS = sum - out.StudioMinionDPS end
+	build:RefreshStatList()
+	out.CombinedDPS = sum
 	for _, l in ipairs(build.controls.statBox.list) do
 		if l[1] then rows[#rows + 1] = { label = clean(l[1]):gsub(":%s*$", ""), value = l[2] and clean(l[2]) or nil } end
 	end
@@ -3920,7 +4245,8 @@ function M.version() return { pob = launch.versionNumber } end
 
 function Studio_call(fn, args)
 	local ok, res = xpcall(function()
-		local r = (M[fn] or fail("Unknown function " .. tostring(fn)))(json.decode(args) or {})
+		if not M[fn] then fail("Unknown function " .. tostring(fn)) end
+		local r = squire.call(fn, json.decode(args) or {})
 		-- Whatever compares two builds says which pool would run dry
 		local after = type(r) == "table" and type(r.before) == "table" and (type(r.after) == "table" and r.after or type(r.stats) == "table" and r.stats)
 		if after then r.runs_out = M.describe.runs_out(after, r.before) end
