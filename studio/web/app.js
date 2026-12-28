@@ -281,7 +281,7 @@ function showMinion() {
   B.replaceChildren(el("div", { className: "line" }, el("h3", { textContent: "มินเนี่ยน" }), el("b", { textContent: m.name })),
     ...(his ? [] : [m.limit ? row("จำนวนสูงสุด", fmt(m.limit)) : row("จำนวน", el("span", { className: "many" }, step("−", "ลดจำนวนมินเนี่ยน", m.count - 1), fmt(m.count), step("+", "เพิ่มจำนวนมินเนี่ยน", m.count + 1)), "แต่ละตัวจอง Spirit"),
     row("ดาเมจรวมทุกตัว", fmt(m.total), "ถ้าทุกตัวตีเป้าเดียวกันตลอด")]),
-    ...(m.skills.length > 1 ? [row("ท่าที่ใช้คิด", pickSkill)] : []),
+    ...(his ? squireDamage() : m.skills.length > 1 ? [row("ท่าที่ใช้คิด", pickSkill)] : []),
     ...(his ? [row("More Damage จากใช้หลายสกิล", `+${S.squire.more}%`, "คิดว่าใช้ครบทุกสกิลใน 8 วินาที"), row("EHP", fmt(m.ehp))] : []),
     row(his ? "เลือด" : "เลือดต่อตัว", fmt(m.life) + (m.energy_shield ? ` + ES ${fmt(m.energy_shield)}` : "")), row("Fire / Cold / Lightning / Chaos", `${fmt(m.fire)} / ${fmt(m.cold)} / ${fmt(m.lightning)} / ${fmt(m.chaos)}%`),
     ...(m.revive ? [row("ตายแล้วกลับมาใน", `${fmt(m.revive)} วินาที`)] : []), ...(his ? [el("small", { className: "warn", textContent: ESTIMATE })] : []));
@@ -774,6 +774,15 @@ function cell(i) {
 }
 // The Knight's Squire: his own gear, and what it asks for that he has not
 const lackText = (l) => l.what === "weapon" ? `${l.name} ต้องใช้ ${l.needs === "a shield" ? "โล่" : l.needs === "two weapons" ? "อาวุธสองมือข้างละชิ้น" : l.needs}` : `${l.name} ต้องการ ${l.what === "level" ? "เลเวล" : l.what} ${fmt(l.need)} Squire มี ${fmt(l.have)}`;
+const toHim = () => { $("tabItems").click(); $("squire").scrollIntoView({ block: "center" }); };
+// Why he does no damage, and what each of his skills does; a press makes one the skill that counts
+function squireDamage() {
+  const q = S.squire, bare = !q.items.some((i) => i.name), gone = q.lacks.filter((l) => l.what === "weapon"), out = [];
+  if (bare || gone.length) out.push(...(bare ? [el("small", { className: "warn", textContent: "Squire ยังไม่มีของสักชิ้น โค้ด PoB และ poe.ninja ให้มาแค่เจมของเขา ต้องดูของในเกมแล้วใส่เอง" })] : []), ...gone.map((l) => el("small", { className: "down", textContent: lackText(l) })), el("button", { className: "main", textContent: "ใส่ของให้ Squire", onclick: toHim }));
+  const skills = q.skills || [], choose = (i) => run("กำลังคำนวณ…", async () => { await call("main_skill", { group: q.group, minion_skill: i + 1 }); });
+  if (skills.length > 1) out.push(el("small", { textContent: "ดาเมจแต่ละท่า กดเพื่อเลือกท่าที่ใช้คิด" }), el("div", { className: "his" }, ...skills.map((x, i) => { const b = el("button", { onclick: () => choose(i) }, el("span", { textContent: x.name }), el("b", { textContent: fmt(x.dps) })); b.setAttribute("aria-pressed", S.minion.skill === i + 1); return b; })));
+  return out;
+}
 function showSquire() {
   const q = S.squire; $("squire").hidden = !q; if (!q) return;
   const main = S.main_skill === q.group;
@@ -1060,9 +1069,9 @@ $("itemText").oninput = () => {
   clearTimeout(itemT); const text = $("itemText").value.trim(), my = ++itemN, R = $("itemResult"); R.replaceChildren(); if (!text) return;
   itemT = setTimeout(async () => {
     try {
-      const r = await call("try_item", { text }); if (my !== itemN) return;
-      R.append(el("b", { className: r.rarity, textContent: r.name }));
-      for (const s of r.slots.slice(0, 3)) R.append(el("small", { textContent: `${s.label}${s.replaces ? " แทน " + s.replaces : " (ช่องว่าง)"}` }), deltas(r.before, s.after), ...(s.worse.length ? [el("small", { className: "down", textContent: "ทำให้ขาด: " + s.worse.join(", ") })] : []), rageRow(s), ...(r.timeless ? [el("small", { textContent: "ตัวเลขนี้ยังไม่รวม Notable ที่เม็ดเปลี่ยน ใช้ Undying Hate / Heroic Tragedy ในแท็บไอเทม" })] : []), ...lostRows(s.affinity_lost), ...needRows(s.needs_config, r.before.CombinedDPS), el("button", { textContent: "ใส่ช่อง " + s.label, onclick: () => run("กำลังใส่…", async () => { const v = await call("equip_item", { text, slot: s.slot }); $("itemText").value = ""; R.replaceChildren(); return "ใส่ " + r.name + " แล้ว" + lostSay(v) + needSay(v); }) }), el("button", { textContent: "ปรับแต่งก่อนใส่", onclick: () => openCraft(s.slot, { text }) }));
+      const mine = await call("try_item", { text }).catch((e) => { if (S.squire && /takes this item/.test(e.message)) return null; throw e; }), his = S.squire && await call("try_item", { text, slot: "Squire" }).catch(() => null); if (my !== itemN) return; if (!mine && !his) throw new Error("ไม่มีช่องไหนใส่ชิ้นนี้ได้");
+      R.append(el("b", { className: (mine || his).rarity, textContent: (mine || his).name }));
+      for (const [r, s] of [...(mine ? mine.slots.slice(0, 3).map((s) => [mine, s]) : []), ...(his ? his.slots.map((s) => [his, s]) : [])]) R.append(el("small", { textContent: `${s.label}${s.replaces ? " แทน " + s.replaces : " (ช่องว่าง)"}` }), deltas(r.before, s.after), ...(s.worse.length ? [el("small", { className: "down", textContent: "ทำให้ขาด: " + s.worse.join(", ") })] : []), rageRow(s), ...(r.timeless ? [el("small", { textContent: "ตัวเลขนี้ยังไม่รวม Notable ที่เม็ดเปลี่ยน ใช้ Undying Hate / Heroic Tragedy ในแท็บไอเทม" })] : []), ...lostRows(s.affinity_lost), ...needRows(s.needs_config, r.before.CombinedDPS), el("button", { textContent: "ใส่ช่อง " + s.label, onclick: () => run("กำลังใส่…", async () => { const v = await call("equip_item", { text, slot: s.slot }); $("itemText").value = ""; R.replaceChildren(); return "ใส่ " + r.name + " แล้ว" + lostSay(v) + needSay(v); }) }), el("button", { textContent: "ปรับแต่งก่อนใส่", onclick: () => openCraft(s.slot, { text }) }));
     } catch (e) { if (my === itemN) R.append(el("p", { className: "down", textContent: /cannot read/.test(e.message) ? "PoB อ่านไอเทมนี้ไม่ได้ ต้องคัดลอกจากเกมภาษาอังกฤษ" : e.message })); }
   }, 250);
 };

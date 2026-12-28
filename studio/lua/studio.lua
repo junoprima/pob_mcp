@@ -195,6 +195,28 @@ do
 		if not ok then error(out, 0) end
 		return out
 	end
+	-- The damage of each of his skills while he is the main one, measured once for each calculation of the build.
+	-- The strongest counts until the player chooses another
+	function squire.measure()
+		local g, at = squire.group()
+		local main = build.calcsTab.mainEnv and build.calcsTab.mainEnv.player.mainSkill
+		if not g or at ~= build.mainSocketGroup or not main or not main.studioGems then squire.damage = nil; return end
+		if squire.of == build.calcsTab.mainOutput then return end
+		local gem, best, rows = main.activeEffect.srcInstance, 1, array({})
+		local was = gem.skillMinionSkill or 1
+		local ok, err = pcall(function()
+			for i, s in ipairs(main.minion.activeSkillList) do
+				gem.skillMinionSkill = i
+				local _, o = build.calcsTab.calcs.getMiscCalculator(build)
+				rows[i] = { name = clean(s.activeEffect.grantedEffect.name), dps = num(o.CombinedDPS) or 0 }
+				if rows[i].dps > rows[best].dps then best = i end
+			end
+		end)
+		gem.skillMinionSkill = was
+		if not ok then error(err, 0) end
+		if not gem.studioChosen and best ~= was then gem.skillMinionSkill = best; build.buildFlag = true; runCallback("OnFrame") end
+		squire.damage, squire.of = rows, build.calcsTab.mainOutput
+	end
 	-- He as the page shows him; nothing for a character without him
 	function squire.describe(describeItem)
 		local g, at = squire.group()
@@ -202,7 +224,7 @@ do
 		local tab, player, skill = build.itemsTab, build.calcsTab.mainEnv.player, nil
 		for _, s in ipairs(player.activeSkillList) do if s.activeEffect.grantedEffect.id == squire.id then skill = s end end
 		local level = math.max(1, build.characterLevel - 1)
-		local out = { group = at, level = level, more = skill and skill.studioMore or 0, sockets = { used = #g.gemList - 1, max = squire.sockets() }, attributes = {}, items = array({}), lacks = array({}) }
+		local out = { group = at, level = level, skills = squire.damage, more = skill and skill.studioMore or 0, sockets = { used = #g.gemList - 1, max = squire.sockets() }, attributes = {}, items = array({}), lacks = array({}) }
 		local db = new("ModDB"):ModDB()
 		db.actor = { output = {}, modDB = db }
 		if skill and skill.minion then for _, m in ipairs(skill.minion.minionData.modList) do db:AddMod(m) end end
@@ -237,7 +259,7 @@ do
 	local MEASURES = { try_item = true, uniques = true, item_options = true, edit_item = true, item_tip = true }
 	function squire.call(fn, a)
 		local _, his = squire.group(name and build or { skillsTab = { socketGroupList = {} } })
-		if not his or not MEASURES[fn] or not tostring(a.slot):find("^Squire ") then return M[fn](a) end
+		if not his or not MEASURES[fn] or not (a.slot == "Squire" or tostring(a.slot):find("^Squire ")) then return M[fn](a) end
 		local main = build.mainSocketGroup
 		local function show(i) if build.mainSocketGroup ~= i then build.mainSocketGroup = i; build.buildFlag = true; runCallback("OnFrame") end end
 		local ok, res = pcall(function() show(his); squire.looked = true; return M[fn](a) end)
@@ -696,6 +718,7 @@ end
 
 function M.state()
 	if not name then return { open = false } end
+	squire.measure()
 	local spec = build.spec
 	local nodes, sets, texts, skills = array({}), {}, {}, array({})
 	local choice = { str = 0, dex = 0, int = 0, other = 0, unset = array({}) }
@@ -861,7 +884,7 @@ function M.main_skill(a)
 			recalc()
 			fail("The minion of this group has no skill " .. a.minion_skill)
 		end
-		main.activeEffect.srcInstance.skillMinionSkill = a.minion_skill
+		main.activeEffect.srcInstance.skillMinionSkill, main.activeEffect.srcInstance.studioChosen = a.minion_skill, true
 		recalc()
 	end
 	return M.state()
@@ -2103,7 +2126,9 @@ local function readItem(a)
 end
 local function fits(item, only)
 	local out = {}
-	for _, s in ipairs(only and { slotCalled(only) } or slots()) do
+	local places = only and { slotCalled(only) } or slots()
+	if only == "Squire" then for i, k in ipairs(squire.slots) do places[i] = squire.slot("Squire " .. k) end end
+	for _, s in ipairs(places) do
 		if build.itemsTab:IsItemValidForSlot(item, s.slotName) then out[#out + 1] = s end
 	end
 	if #out == 0 and not only and item.base.type == "Prospero's Coin" then slotNamed("Prospero's Coin 1") end

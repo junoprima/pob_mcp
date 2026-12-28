@@ -757,3 +757,7 @@ More Damage จากใช้หลายสกิล	More Damage from differen
 ดูดาเมจของ Squire	Show the Squire's damage
  · สกิลและซัพพอร์ต 	 · skills and supports 
 ใส่สกิลให้ Squire	Give the Squire skills
+Squire ยังไม่มีของสักชิ้น โค้ด PoB และ poe.ninja ให้มาแค่เจมของเขา ต้องดูของในเกมแล้วใส่เอง	The Squire has no gear yet. PoB codes and poe.ninja bring only his gems: look at his gear in game and put it on here
+ใส่ของให้ Squire	Give the Squire gear
+ดาเมจแต่ละท่า กดเพื่อเลือกท่าที่ใช้คิด	Damage of each skill. Press one to count with it
+ไม่มีช่องไหนใส่ชิ้นนี้ได้	No slot takes this item

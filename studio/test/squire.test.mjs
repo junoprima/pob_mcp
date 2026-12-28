@@ -30,8 +30,8 @@ test("his weapon and his skill make his damage, and the player's own numbers and
 });
 test("each different skill gives 20% more damage", async () => {
   await give("Squire Weapon 1", MACE); const one = await gem("Boneshatter"), two = await gem("Rolling Slam");
-  assert.equal(one.squire.more, 20); assert.equal(two.squire.more, 40); near(two.stats.CombinedDPS / one.stats.CombinedDPS, 1.4 / 1.2, 0.01);
-  const second = await s.tool("studio_main_skill", { group: g, minion_skill: 2 }); assert.match(second.minion.skills[1], /Rolling Slam/); assert.notEqual(second.stats.CombinedDPS, two.stats.CombinedDPS);
+  assert.equal(one.squire.more, 20); assert.equal(two.squire.more, 40); near(two.squire.skills[0].dps / one.squire.skills[0].dps, 1.4 / 1.2, 0.01);
+  const second = await s.tool("studio_main_skill", { group: g, minion_skill: 2 }); assert.match(second.minion.skills[1], /Rolling Slam/); near(second.stats.CombinedDPS, second.squire.skills[1].dps); near((await s.tool("studio_main_skill", { group: g, minion_skill: 1 })).stats.CombinedDPS, two.squire.skills[0].dps);
   const off = await s.api("gem", { group: g, index: 2, enabled: false }); assert.equal(off.squire.more, 20); assert.equal(off.minion.skills.length, 1);
 });
 test("a skill he has no weapon for does nothing, and that is said", async () => {
@@ -86,4 +86,14 @@ test("his gear is measured by him also while another skill is the main one", asy
   await give("Squire Weapon 1", MACE); const his = await gem("Boneshatter"), mine = await s.api("gem", { add: "Boneshatter", main: true }); assert.equal(mine.main_skill, mine.groups.length);
   const u = await s.tool("studio_uniques", { slot: "Squire Body Armour", goal: "ehp" }); near(u.dps, his.stats.CombinedDPS); assert.equal(u.ehp, his.minion.ehp); assert.ok(u.results[0].ehp > u.ehp);
   const t = await s.tool("studio_edit_item", { slot: "Squire Weapon 1" }); near(t.before.CombinedDPS, his.stats.CombinedDPS); const now = await s.api("state"); assert.equal(now.main_skill, mine.main_skill); assert.deepEqual(now.stats, mine.stats);
+});
+test("a copied item goes to the slot of his that it fits", async () => {
+  const t = await s.tool("studio_try_item", { slot: "Squire", text: MACE }); assert.deepEqual(t.slots.map((x) => x.slot).sort(), ["Squire Weapon 1", "Squire Weapon 2"]);
+  const on = await give("Squire", MACE); assert.equal(on.equipped, "Squire Weapon 1"); assert.equal((await give("Squire", rare("Rusted Cuirass"))).equipped, "Squire Body Armour");
+  await assert.rejects(give("Squire", rare("Iron Ring")), /does not fit/);
+});
+test("the damage of each of his skills is told, and his strongest one counts until another is chosen", async () => {
+  await give("Squire Weapon 1", MACE); await gem("Infernal Cry"); await gem("Boneshatter"); const on = await gem("Rolling Slam"), dps = on.squire.skills.map((x) => x.dps);
+  assert.deepEqual(on.squire.skills.map((x) => x.name), on.minion.skills); assert.ok(dps[0] < dps[1]); near(on.stats.CombinedDPS, Math.max(...dps)); assert.equal(on.minion.skill, dps.indexOf(Math.max(...dps)) + 1);
+  const weak = dps[1] < dps[2] ? 2 : 3; assert.equal((await s.api("main_skill", { group: g, minion_skill: weak })).minion.skill, weak); assert.equal((await give("Squire Boots", rare("Rough Greaves"))).minion.skill, weak);
 });
