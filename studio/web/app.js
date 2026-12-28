@@ -372,6 +372,26 @@ const HINT = {
 };
 const hintBox = (h, then) => { const [text, more, button, value] = HINT[h.kind](h); return el("div", {}, el("span", {}, text, el("small", { textContent: more })), el("button", { className: "main", textContent: button, onclick: () => run("กำลังคำนวณ…", async () => { const was = S.stats.CombinedDPS, v = await call("config", { set: { [h.id]: value } }); then?.(); return `แก้ Config แล้ว · DPS ${pct(was, v.stats.CombinedDPS)}`; }) })); };
 function showHints() { $("cfgHints").replaceChildren(...S.config_hints.map((h) => hintBox(h))); }
+// The permanent rewards of quests: which are done only the player knows, so the ones their level can have are ticked for them to check, and nothing is taken before the button
+let questsOf;
+function showQuests() {
+  const q = S.quest_rewards, box = $("questBox"); box.hidden = !q; if (!q) return; const bare = !q.taken && q.missing > 0; box.classList.toggle("bare", bare);
+  box.children[0].textContent = bare ? "ยังไม่ได้นับรางวัลเควสต์ถาวร Life, Spirit และ Resistance จึงอาจต่ำกว่าตัวละครจริง" : `รางวัลเควสต์ถาวร · ติ๊กไว้ ${q.taken}`;
+  if (box.open) listQuests();
+}
+async function listQuests() {
+  const my = questsOf = {}, r = await call("quests").catch((e) => ({ error: e.message })); if (my !== questsOf) return; if (r.error) return $("quests").replaceChildren(el("p", { className: "down", textContent: r.error }));
+  const none = !r.rewards.some((x) => x.taken), rows = r.rewards.map((x) => {
+    const where = x.act ? `${x.act} · ${x.area}` : "ช่วงท้ายเกม", was = x.options ? x.effect || false : x.taken;
+    const input = x.options ? el("select", { ariaLabel: `${x.name} (${where})` }, el("option", { value: "", textContent: "ยังไม่ได้เลือก" }), ...x.options.map((o) => el("option", { value: o.effect, textContent: o.text, selected: o.effect === x.effect }))) : el("input", { type: "checkbox", checked: x.taken || none && x.level <= r.level });
+    return { id: x.id, was, now: () => x.options ? +input.value || false : input.checked, row: x.options ? el("div", { className: "quest pick" }, input, el("small", { textContent: `${x.name} · ${where}` })) : el("label", { className: "quest" }, input, el("span", {}, x.text, el("small", { textContent: where }))) };
+  });
+  $("quests").replaceChildren(el("p", { textContent: none ? "ติ๊กไว้ให้ตามเลเวลแล้ว เอาออกถ้ายังไม่ได้ทำเควสต์นั้น ส่วนข้อที่มีให้เลือก ให้เลือกตามที่เลือกไว้ในเกม" : "ติ๊กเฉพาะเควสต์ที่ทำแล้วในเกม ไม่เสียแต้ม passive" }), ...rows.map((x) => x.row), el("button", { className: "main", textContent: "ใช้รางวัลที่ติ๊กไว้", onclick: () => {
+    const set = Object.fromEntries(rows.filter((x) => x.now() !== x.was).map((x) => [x.id, x.now()])); if (!Object.keys(set).length) return say("รางวัลเควสต์ยังเหมือนเดิม");
+    return run("กำลังคำนวณ…", async () => { const was = S.stats, v = await call("quests", { set }); return `ปรับรางวัลเควสต์แล้ว · Life ${fmt(was.Life)} → ${fmt(v.stats.Life)} · Spirit ${fmt(was.Spirit || 0)} → ${fmt(v.stats.Spirit || 0)}`; });
+  } }));
+}
+$("questBox").ontoggle = () => { if ($("questBox").open) listQuests(); };
 const optionName = (o) => o.label.replace(/^(Do you (have|use)|Are you on) /, "").replace(/\?$/, "");
 const needRows = (list, dps) => (list || []).map((n) => el("small", { className: "warn needs" }, el("i", { textContent: n.on ? "นับอยู่แล้ว" : "ยังไม่นับ" }), n.on ? ` ${optionName(n)}: Config ติ๊กไว้แล้ว ตัวเลขจึงเท่ากันไม่ว่าจะใส่ชิ้นนี้หรือไม่` : ` ${optionName(n)}: ต้องติ๊กใน Config ถึงจะเห็นผล ถ้าติ๊ก DPS ${pct(dps, n.after.CombinedDPS)} (คิดเหมือนติดตลอดเวลา)`));
 const needSay = (s) => { const n = (s.needs_config || []).filter((x) => !x.on); return n.length ? ` · ต้องติ๊ก ${n.map(optionName).join(", ")} ใน "เงื่อนไขทั้งหมด" ถึงจะเห็นผล` : ""; };
@@ -417,7 +437,7 @@ function show(old) {
   $("asc").disabled = !asc; $("undo").disabled = !S.undo; $("skillbox").hidden = !S.skills.length;
   if (held) keep(HOME, () => tip(nodes.get(held.id), pinAt, true)); else if (hover) tip(nodes.get(hover.id) || null, pinAt);
   $("skill").replaceChildren(...S.skills.map((s, i) => el("option", { value: i + 1, textContent: s || "กลุ่ม " + (i + 1) }))); $("skill").value = S.main_skill;
-  const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was, same && old.main_skill === S.main_skill); showHints(); showSets(); showAttrs(); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  const planned = $("plan").hidden && plan; keep($("side"), () => { showStats(was, same && old.main_skill === S.main_skill); showHints(); showQuests(); showSets(); showAttrs(); showPlan(); if (planned) { $("tab").children[0].click(); } showGems(); showItems(old); showTab(); }); if (planned) $("plan").scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
   if (!mine && same && (fresh.length || lost.length)) { say(`agent ${fresh.length ? "อัป " + fresh.length + " โหนด" : ""}${fresh.length && lost.length ? " และ" : ""}${lost.length ? "ถอด " + lost.length + " โหนด" : ""} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); frame([...fresh, ...lost].map((i) => nodes.get(i)).filter(Boolean), 1100, .22); }
   else if (!mine && same) { const what = agentDid(old); if (what) say(`agent ${what} · DPS ${fmt(was.CombinedDPS)} → ${fmt(S.stats.CombinedDPS)}`, "agent"); }
   if (plan?.add?.length) frame([...add, ...rem].map((i) => nodes.get(i)).filter(Boolean), 1000, .24);

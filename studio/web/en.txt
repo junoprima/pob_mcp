@@ -779,3 +779,12 @@ nหลับอยู่ ไม่ใช้แรมจนกว่าจะเ
 ดูแท็บ	Tabs
 แท็บของ 	Tab of 
 ยังไม่ได้เลือกแท็บ	No tab yet
+ยังไม่ได้นับรางวัลเควสต์ถาวร Life, Spirit และ Resistance จึงอาจต่ำกว่าตัวละครจริง	Permanent quest rewards are not counted: Life, Spirit and resistances may read lower than your character's
+รางวัลเควสต์ถาวร · ติ๊กไว้ 	Permanent quest rewards · ticked: 
+ช่วงท้ายเกม	Endgame
+ยังไม่ได้เลือก	Not chosen
+ติ๊กไว้ให้ตามเลเวลแล้ว เอาออกถ้ายังไม่ได้ทำเควสต์นั้น ส่วนข้อที่มีให้เลือก ให้เลือกตามที่เลือกไว้ในเกม	Ticked for you by level. Untick the quests you have not done, and for the choices pick what you took in game
+ติ๊กเฉพาะเควสต์ที่ทำแล้วในเกม ไม่เสียแต้ม passive	Tick only the quests you have done in game. They cost no passive point
+ใช้รางวัลที่ติ๊กไว้	Use the ticked rewards
+รางวัลเควสต์ยังเหมือนเดิม	The quest rewards are the same as before
+ปรับรางวัลเควสต์แล้ว · Life 	Quest rewards changed · Life 

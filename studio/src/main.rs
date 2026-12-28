@@ -125,7 +125,7 @@ impl App {
         let engine = self.wake(tab).await?;
         match name {
             "state" | "find" | "try" | "export" | "tree" | "suggest_gems" | "gem_names" | "try_item" | "affinity" | "time_lost" | "timeless" | "try_timeless" | "spectrum" | "uniques" | "item_tip" | "edit_item" | "item_options" | "item_bases" | "try_convert_tree" | "numbers" | "summary" | "compare" | "try_gem" | "gem_upgrades" => engine.call(name, args).await,
-            "config" if args.get("set").is_none() => engine.call(name, args).await,
+            "config" | "quests" if args.get("set").is_none() => engine.call(name, args).await,
             "plan" => {
                 let plan = engine.call(name, args).await?;
                 tab.view.send_modify(|v| {
@@ -148,7 +148,7 @@ impl App {
                 }
                 self.change(tab, "change", json!({"add": plan["add"], "remove": plan["remove"], "attribute": plan["attribute"], "weapon_set": plan["weapon_set"]})).await
             }
-            "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "equip_timeless" | "equip_spectrum" | "remove_item" | "move_jewels" | "item_set" | "weapon_set" | "level" | "convert_tree" | "attribute" | "config" => self.change(tab, name, args).await,
+            "load" | "new" | "change" | "main_skill" | "undo" | "gem" | "equip_item" | "equip_timeless" | "equip_spectrum" | "remove_item" | "move_jewels" | "item_set" | "weapon_set" | "level" | "convert_tree" | "attribute" | "config" | "quests" => self.change(tab, name, args).await,
             "builds" => Ok(self.store.list()),
             "build_cards" => Ok(self.store.cards()),
             // For the page only: agents have no tool for these

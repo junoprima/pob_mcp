@@ -754,7 +754,7 @@ function M.state()
 	return {
 		open = true, name = name, class = spec.curClassName, ascendancy = spec.curAscendClassName, level = build.characterLevel,
 		tree = spec.treeVersion, latest_tree = latestTreeVersion, pob = launch.versionNumber, stats = pick(build.calcsTab.mainOutput), upkeep = M.describe.upkeep(), minion = M.describe.minion(), squire = squire.describe(M.describe.item), nodes = nodes, weapon_sets = sets, attributes = texts, attribute_choice = choice,
-		points = points(), config = M.describe.config(), skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
+		points = points(), config = M.describe.config(), quest_rewards = M.describe.quest_rewards(), skills = skills, main_skill = build.mainSocketGroup, undo = #undo,
 		groups = M.describe.groups(), items = M.describe.items(), charms = M.describe.charms(), gem_conflicts = M.describe.gem_conflicts(), affinities = M.describe.affinities(), weapons = M.describe.weapons(), empty_hands = M.describe.empty_hands(), config_hints = M.describe.config_hints(), item_sets = M.describe.sets(), jewel_radii = M.describe.jewel_radii(), timeless = M.describe.timeless(),
 		weapon_set = build.itemsTab.activeItemSet.weaponSet, skill_weapon_set = build.calcsTab.mainEnv and build.calcsTab.mainEnv.weaponSet, weapon_set_count = setCount(),
 	}
@@ -3193,6 +3193,75 @@ do
 end
 for k, v in pairs({ groups = describeGroups, items = describeItems, weapons = describeWeapons, empty_hands = describeEmptyHands, sets = describeSets, charms = describeCharms, affinities = describeAffinities, gem_conflicts = gemConflicts, config = describeConfig,
 	conditions = conditionsOf, config_hints = configHints, needs_config = needsConfig }) do M.describe[k] = v end
+-- ---------- quests
+-- The permanent rewards of quests are free passives beside the tree (since the tree of 1.0): some fixed, some one of several.
+-- A build that ticks none of them reads lower than the character, so the player is told; which quests are done, only they know.
+do
+	-- Where each comes from and the level of the area, by the end of the passive's stringId: the tree does not say (table of
+	-- pob-verdict, see LICENSE-pob-verdict). Those of the endgame are not in it
+	local FROM = {
+		CroneDropUsed = { "Act 1", "Clearfell", 2 }, SpiritDraught1Used = { "Act 1", "Freythorn", 11 }, ManorGargoyleUsed = { "Act 1", "Ogham Manor", 15 },
+		Medallion = { "Act 2", "Valley of the Titans", 26 }, KinarhaShrineActivated = { "Act 2", "Spires of Deshar", 30 },
+		SnakeLadyPotion = { "Act 3", "Venom Crypts", 35 }, SpiritDraught2Used = { "Act 3", "Azak Bog", 36 }, SoulCoreConsumableUsed = { "Act 3", "Jiquani's Machinarium", 37 },
+		NavaliCorpseActivated = { "Act 4", "Eye of Hinekora", 51 }, Act4Totem = { "Act 4", "Eye of Hinekora", 51 }, JusticeScaleActive = { "Act 4", "Abandoned Prison", 51 },
+		Tattoo1 = { "Act 4", "Halls Of The Dead", 52 }, Tattoo2 = { "Act 4", "Halls Of The Dead", 52 }, Tattoo3 = { "Act 4", "Halls Of The Dead", 52 },
+		["WaterWheelVial-TitansHeadUsed"] = { "Interlude 2", "Khari Crossing", 61 }, GemcrustSkullUsed = { "Interlude 3", "Kriar Village", 61 },
+	}
+	local function text(lines) local out = {}; for i, l in ipairs(lines or {}) do out[i] = clean(l) end return table.concat(out, ", ") end
+	local function rewards()
+		local out = array({})
+		for id, t in pairs(build.spec.tree.nodes) do
+			local n = t.isQuestReward and build.spec.nodes[id]
+			if n then
+				local from = FROM[(tostring(t.stringId):gsub("^QuestFlagRewardPassive", ""):gsub("_+$", ""))] or {}
+				local r = { id = id, name = clean(t.dn or t.name), act = from[1], area = from[2], level = from[3], taken = n.alloc and true or false }
+				if t.options then
+					local was = build.spec.hashOverrides[id]
+					r.options, r.effect = array({}), n.alloc and was and was.variantEffectId or nil
+					for i, o in ipairs(t.options) do r.options[i] = { effect = o.effectId, text = text(o.stats or o.sd) } end
+				else r.text = text(t.sd or t.stats) end
+				out[#out + 1] = r
+			end
+		end
+		table.sort(out, function(a, b) if (a.level or 101) ~= (b.level or 101) then return (a.level or 101) < (b.level or 101) end return a.id < b.id end)
+		return out
+	end
+	-- missing: those of the areas up to the character's level. Nil on a tree without them
+	function M.describe.quest_rewards()
+		local list, taken, missing = rewards(), 0, 0
+		if #list == 0 then return end
+		for _, r in ipairs(list) do if r.taken then taken = taken + 1 elseif r.level and r.level <= build.characterLevel then missing = missing + 1 end end
+		return { taken = taken, missing = missing }
+	end
+	function M.quests(a)
+		need()
+		local list, known = rewards(), {}
+		if #list == 0 then fail("This passive tree (" .. tostring(build.spec.treeVersion) .. ") has no quest rewards on it: convert the tree first") end
+		if not a.set then return { level = build.characterLevel, rewards = list } end
+		if not next(a.set) then fail("Give the quest rewards to set") end
+		for _, r in ipairs(list) do known[r.id] = r end
+		return change(function()
+			local spec = build.spec
+			setAttribute()
+			spec.allocMode = 0
+			for id, want in pairs(a.set) do
+				local r = known[tonumber(id) or -1] or fail("There is no quest reward " .. tostring(id))
+				local n = node(r.id)
+				if want == false then drop(n)
+				else
+					if r.options then
+						local fits = false
+						for _, o in ipairs(r.options) do fits = fits or o.effect == want end
+						if not fits or not spec:SwitchVariantNode(r.id, want) then fail(r.name .. " is a choice: give the effect of one of its options") end
+					elseif want ~= true then fail(r.name .. " is true or false") end
+					take(n)
+				end
+			end
+			spec:BuildAllDependsAndPaths()
+		end)
+	end
+end
+
 -- There are no unique Prospero's Coins: the best pairs of prefix and suffix instead. Each mod is tried alone first, then
 -- the strongest with each other; with a query, the mods it names with the strongest of the other kind
 function M.describe.coins(slot, a)
