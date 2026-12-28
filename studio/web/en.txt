@@ -761,3 +761,21 @@ Squire ยังไม่มีของสักชิ้น โค้ด PoB �
 ใส่ของให้ Squire	Give the Squire gear
 ดาเมจแต่ละท่า กดเพื่อเลือกท่าที่ใช้คิด	Damage of each skill. Press one to count with it
 ไม่มีช่องไหนใส่ชิ้นนี้ได้	No slot takes this item
+บิลด์ที่เปิดอยู่	Open builds
+เปิดได้สูงสุด 4 แท็บ ปิดแท็บที่ไม่ใช้ก่อน	Up to 4 tabs can be open. Close one you do not need first
+แท็บนี้ถูกปิดไปแล้ว	This tab was closed
+กำลังเปิดแท็บ…	Opening a tab…
+แท็บใหม่	New tab
+nแชทที่ทำงานในแท็บนี้: 	nChats at work in this tab: 
+nหลับอยู่ ไม่ใช้แรมจนกว่าจะเปิด	nAsleep: takes no memory until it is opened
+ปิดแท็บ 	Close tab 
+กำลังปิดแท็บ…	Closing the tab…
+ปิด 	Closed 
++ แท็บ	+ Tab
+เปิดอีกบิลด์พร้อมกัน	Open another build beside this one
+คัดลอกเป็นแท็บใหม่	Copy to a new tab
+ลองแก้ในสำเนา บิลด์นี้ไม่เปลี่ยน	Try changes in a copy, this build stays as it is
+เปิดแท็บที่เพิ่งปิดกลับมา	Bring back the tab just closed
+ดูแท็บ	Tabs
+แท็บของ 	Tab of 
+ยังไม่ได้เลือกแท็บ	No tab yet

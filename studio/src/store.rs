@@ -33,28 +33,61 @@ impl Store {
         self.session.with_file_name("studio-settings.json")
     }
 
-    pub fn session(&self) -> Value {
-        fs::read(&self.session).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    /// Which tabs are open and which chat works in which.
+    pub fn tabs(&self) -> PathBuf {
+        self.session.with_file_name("studio-tabs.json")
     }
 
-    pub fn keep_session(&self, build: &Value) {
-        let tmp = self.session.with_extension("tmp");
+    /// The build of a tab. The first tab keeps the file of the versions that had only one.
+    fn of_tab(&self, tab: u64) -> PathBuf {
+        if tab == 1 { self.session.clone() } else { self.session.with_file_name(format!("studio-session-{tab}.json")) }
+    }
+
+    fn closed_file(&self) -> PathBuf {
+        self.session.with_file_name("studio-closed-tab.json")
+    }
+
+    /// The build of a closed tab stays until the next one is closed.
+    pub fn close_tab(&self, tab: u64) -> Result<(), String> {
+        match fs::rename(self.of_tab(tab), self.closed_file()) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("The build of this tab could not be kept, so it stays open: {e}")),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn closed_name(&self) -> Option<String> {
+        let v: Value = serde_json::from_slice(&fs::read(self.closed_file()).ok()?).ok()?;
+        v["name"].as_str().map(str::to_owned)
+    }
+
+    pub fn reopen(&self, tab: u64) -> Result<(), String> {
+        fs::rename(self.closed_file(), self.of_tab(tab)).map_err(|_| "There is no closed tab to bring back".into())
+    }
+
+    pub fn session(&self, tab: u64) -> Value {
+        fs::read(self.of_tab(tab)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    pub fn keep_session(&self, tab: u64, build: &Value) {
+        let file = self.of_tab(tab);
+        let tmp = file.with_extension("tmp");
         let done = fs::create_dir_all(self.session.parent().unwrap_or(Path::new(".")))
             .and_then(|()| fs::write(&tmp, build.to_string()))
-            .and_then(|()| fs::rename(&tmp, &self.session));
+            .and_then(|()| fs::rename(&tmp, &file));
         if let Err(e) = done {
             eprintln!("session not kept: {e}");
         }
     }
 
     /// A session that does not open (another PoB version, a damaged file) is kept beside the new one, not lost.
-    pub fn set_session_aside(&self) {
-        if !self.session.exists() {
+    pub fn set_session_aside(&self, tab: u64) {
+        let file = self.of_tab(tab);
+        if !file.exists() {
             return;
         }
         let secs = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_secs());
         let aside = self.session.with_file_name(format!("studio-session-unopened-{secs}.json"));
-        match fs::rename(&self.session, &aside) {
+        match fs::rename(&file, &aside) {
             Ok(()) => eprintln!("The last session did not open. It is kept in {}", aside.display()),
             Err(e) => eprintln!("The last session did not open and could not be set aside: {e}"),
         }
@@ -317,11 +350,11 @@ mod tests {
         assert_eq!(store.save("a..b", "two").unwrap(), "a..b 2");
         assert_eq!(store.read("a..b").unwrap(), "one");
         assert!(store.read("../a").is_err() && store.read("missing").is_err());
-        assert!(store.session().is_null());
-        store.keep_session(&json!({"name": "x"}));
-        assert_eq!(store.session()["name"], "x");
-        store.set_session_aside();
-        assert!(store.session().is_null());
+        assert!(store.session(1).is_null());
+        store.keep_session(1, &json!({"name": "x"}));
+        assert_eq!(store.session(1)["name"], "x");
+        store.set_session_aside(1);
+        assert!(store.session(1).is_null());
         assert_eq!(fs::read_dir(dir.join(".data")).unwrap().count(), 1);
         assert_eq!(store.reports(), json!([]));
         fs::create_dir_all(dir.join("reports")).unwrap();

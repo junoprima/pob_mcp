@@ -15,6 +15,7 @@ struct Lua {
     pushlstring: unsafe extern "C" fn(L, *const c_char, usize),
     tolstring: unsafe extern "C" fn(L, c_int, *mut usize) -> *const c_char,
     settop: unsafe extern "C" fn(L, c_int),
+    close: unsafe extern "C" fn(L),
     _lib: Library,
 }
 
@@ -49,6 +50,7 @@ impl Lua {
                 pushlstring: sym!("lua_pushlstring"),
                 tolstring: sym!("lua_tolstring"),
                 settop: sym!("lua_settop"),
+                close: sym!("lua_close"),
                 _lib: lib,
             })
         }
@@ -104,6 +106,14 @@ impl Lua {
         lua.run(include_str!("../lua/zlib_ffi.lua"), "zlib", &[])?;
         lua.run(include_str!("../lua/studio.lua"), "studio", &[])?;
         Ok(lua)
+    }
+}
+
+/// A closed tab gives its memory back.
+impl Drop for Lua {
+    fn drop(&mut self) {
+        // SAFETY: the last use of the state, on the thread that made it; the library is dropped after this.
+        unsafe { (self.close)(self.state) }
     }
 }
 

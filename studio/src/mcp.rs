@@ -6,7 +6,7 @@ use std::time::Instant;
 
 const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
-const HELP: &str = "The player's build, shown live on the studio web page: what you change here moves on their screen at once, and what they click there is in the next studio_state. Every number is computed by Path of Building. Plan first, apply when the player agreed; studio_undo takes a change back.";
+const HELP: &str = "The player's build, shown live on the studio web page: what you change here moves on their screen at once, and what they click there is in the next studio_state. Every number is computed by Path of Building. Plan first, apply when the player agreed; studio_undo takes a change back. The page can have several builds open, each in a tab. This chat works in one tab, the one the player looked at when it began, and stays there: studio_state names it, studio_tabs shows the others and changes to one or opens a new one. Use a new tab for another build (someone else's to compare, a second version) instead of loading over the player's.";
 
 fn tools() -> Value {
     let ids = json!({"type": "array", "items": {"type": "integer"}});
@@ -58,6 +58,7 @@ fn tools() -> Value {
         tool("studio_save", false, "Saves the build in builds/ under a new name, which the open build then has; never overwrites: a name already used gets a number.", json!({"name": {"type": "string"}}), json!(["name"])),
         tool("studio_try_convert_tree", true, "For a build on an old passive tree (studio_state tree is not latest_tree): what converting it to the newest tree would keep, lose and change, and the numbers before and after. The build stays as it is.", json!({}), json!([])),
         tool("studio_convert_tree", false, "Converts the build's passive tree to the newest one. Passives that are gone or cut off are lost and their points come free. The old tree stays in the build's tree list; studio_undo takes it back.", json!({}), json!([])),
+        tool("studio_tabs", false, "The builds open on the page, each in its own tab: id, name, the chats at work in each, and yours, the tab of this chat, where all other tools work. use: this chat goes to another tab. open: a new tab with an empty build for this chat (copy: with a copy of the build in its present tab), up to 4 in all; the page goes on showing the player's own. Another chat may work in a tab that names one: do not change its build.", json!({"use": {"type": "integer"}, "open": {"type": "boolean"}, "copy": {"type": "boolean"}}), json!([])),
         tool("studio_undo", false, "Takes back the last change.", json!({}), json!([])),
         tool("studio_export", true, "The Path of Building code of the build.", json!({}), json!([])),
     ])
@@ -65,7 +66,7 @@ fn tools() -> Value {
 
 /// Tools that leave the build as it is; a plan only waits on the page.
 fn reads(name: &str, args: &Value) -> bool {
-    name == "studio_config" && args.get("set").is_none() || name == "studio_plan" || name == "studio_save" || tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name && t["annotations"]["readOnlyHint"] == true))
+    name == "studio_config" && args.get("set").is_none() || name == "studio_tabs" && args["open"] != true || name == "studio_plan" || name == "studio_save" || tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name && t["annotations"]["readOnlyHint"] == true))
 }
 
 /// Arguments against the tool's own schema: PoB's Lua would take a wrong type half-way into a change.
@@ -113,14 +114,29 @@ pub fn check(name: &str, args: &Value) -> Result<(), String> {
     Ok(())
 }
 
+async fn tabs(app: &Arc<App>, session: &str, args: &Value) -> Result<Value, String> {
+    let args = if args.is_null() { &json!({}) } else { args };
+    check("tabs", args)?;
+    if args["open"] == true {
+        let from = if args["copy"] == true { app.tabs.for_chat(session)? } else { app.tabs.get(None).ok_or("No tab is open")? };
+        let new = app.call(&from, "open_tab", json!({"copy": args["copy"]})).await?;
+        app.tabs.move_chat(session, new["id"].as_u64().unwrap_or(0))?;
+    } else if let Some(id) = args["use"].as_u64() {
+        app.tabs.move_chat(session, id)?;
+    }
+    // A chat whose tab was closed still gets the list
+    let yours = app.tabs.for_chat(session).map(|t| t.id).ok();
+    Ok(json!({"yours": yours, "tabs": app.tab_list()}))
+}
+
 /// Answers one JSON-RPC message; None for notifications.
-/// `client` is the name the program gave when it connected.
-pub async fn handle(app: &Arc<App>, msg: Value, client: &str) -> Option<Value> {
+/// `session` tells one chat from another.
+pub async fn handle(app: &Arc<App>, msg: Value, session: &str) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let params = &msg["params"];
     let result = match msg["method"].as_str().unwrap_or("") {
         "initialize" => {
-            app.agents.connected(client);
+            app.agents.connected(session);
             json!({
             "protocolVersion": VERSIONS.iter().find(|v| params["protocolVersion"] == **v).unwrap_or(&VERSIONS[0]),
             "capabilities": {"tools": {}},
@@ -136,10 +152,19 @@ pub async fn handle(app: &Arc<App>, msg: Value, client: &str) -> Option<Value> {
             let started = Instant::now();
             let out = match name.strip_prefix("studio_") {
                 Some(_) if known && !app.agents.may(reads(name, &params["arguments"])) => Err("The player has turned off changes by agents on the studio page (เชื่อมต่อ AI). Reading and planning still work.".into()),
-                Some(f) if known => app.call(f, params["arguments"].clone()).await,
+                Some("tabs") if known => tabs(app, session, &params["arguments"]).await,
+                Some(f) if known => match app.tabs.for_chat(session) {
+                    Ok(tab) => app.call(&tab, f, params["arguments"].clone()).await.map(|mut v| {
+                        if f == "state" {
+                            v["tab"] = json!({"id": tab.id, "name": tab.name(), "open": app.tab_list().as_array().map_or(1, Vec::len)});
+                        }
+                        v
+                    }),
+                    Err(e) => Err(e),
+                },
                 _ => Err(format!("Unknown tool {name}")),
             };
-            app.agents.note(client, name, started.elapsed(), out.as_ref().err());
+            app.agents.note(session, name, started.elapsed(), out.as_ref().err());
             let (text, failed) = match out {
                 Ok(mut v) => {
                     if name == "studio_export" {

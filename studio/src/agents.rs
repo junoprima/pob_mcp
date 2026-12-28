@@ -3,11 +3,13 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, UNIX_EPOCH};
 
 struct State {
     edits: bool,
+    /// Session id of each chat, and when it last did something.
     clients: Vec<(String, u64)>,
     calls: VecDeque<Value>,
 }
@@ -45,23 +47,29 @@ impl Agents {
         Ok(())
     }
 
-    pub fn connected(&self, client: &str) {
+    pub fn connected(&self, session: &str) {
         let mut s = self.lock();
-        s.clients.retain(|(name, _)| name != client);
-        s.clients.insert(0, (client.into(), now()));
+        s.clients.retain(|(chat, _)| chat != session);
+        s.clients.insert(0, (session.into(), now()));
         s.clients.truncate(8);
     }
 
-    pub fn note(&self, client: &str, tool: &str, took: Duration, error: Option<&String>) {
-        self.connected(client);
+    pub fn note(&self, session: &str, tool: &str, took: Duration, error: Option<&String>) {
+        self.connected(session);
         let mut s = self.lock();
-        s.calls.push_front(json!({"client": client, "tool": tool, "at": now(), "ms": took.as_millis() as u64, "error": error}));
+        s.calls.push_front(json!({"client": client_of(session), "session": session, "tool": tool, "at": now(), "ms": took.as_millis() as u64, "error": error}));
         s.calls.truncate(30);
     }
 
-    pub fn view(&self) -> Value {
+    /// The chats that did something in the last ten minutes.
+    pub fn live(&self) -> Vec<String> {
+        self.lock().clients.iter().filter(|(_, at)| now() - at < 600_000).map(|(chat, _)| chat.clone()).collect()
+    }
+
+    /// `tab_of` tells where a chat works.
+    pub fn view(&self, tab_of: impl Fn(&str) -> Option<u64>) -> Value {
         let s = self.lock();
-        let clients: Vec<_> = s.clients.iter().map(|(name, at)| json!({"name": name, "at": at})).collect();
+        let clients: Vec<_> = s.clients.iter().map(|(chat, at)| json!({"name": client_of(chat), "session": chat, "tab": tab_of(chat), "at": at})).collect();
         json!({"edits": s.edits, "clients": clients, "calls": s.calls, "now": now()})
     }
 }
@@ -71,9 +79,14 @@ pub fn client_of(session: &str) -> &str {
     session.rsplit_once('.').map_or("agent", |(name, _)| name)
 }
 
+/// From the clock, and never the same twice: each chat has its own tab.
 pub fn session_for(name: &str) -> String {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let at = now();
+    let last = LAST.try_update(Ordering::Relaxed, Ordering::Relaxed, |last| Some(at.max(last + 1))).unwrap_or(0);
+    let number = at.max(last + 1);
     let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')).take(40).collect();
-    format!("{}.{}", if name.is_empty() { "agent" } else { &name }, now())
+    format!("{}.{}", if name.is_empty() { "agent" } else { &name }, number)
 }
 
 #[cfg(test)]
@@ -91,5 +104,7 @@ mod tests {
         fs::remove_file(file).unwrap();
         assert_eq!(client_of(&session_for("claude code<x>")), "claudecodex");
         assert_eq!(client_of("junk"), "agent");
+        let ids: std::collections::HashSet<_> = (0..1000).map(|_| session_for("claude")).collect();
+        assert_eq!(ids.len(), 1000, "two chats that connect at the same moment are two chats");
     }
 }

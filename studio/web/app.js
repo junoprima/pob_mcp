@@ -28,10 +28,14 @@ const THAI = [
   [/gives every bonus it has/, "ได้โบนัสครบทุกข้อแล้ว"],
   [/not a Time-Lost jewel/, "ข้อความนี้ไม่ใช่ Time-Lost (Ruby, Emerald, Sapphire หรือ Diamond)"],
   [/PoB cannot read this item/, "PoB อ่านไอเทมนี้ไม่ได้ คัดลอกจากในเกมด้วย Ctrl+C แบบภาษาอังกฤษ"],
+  [/^Up to 4 tabs/, "เปิดได้สูงสุด 4 แท็บ ปิดแท็บที่ไม่ใช้ก่อน"],
+  [/tab was closed/, "แท็บนี้ถูกปิดไปแล้ว"],
   [/engine stopped|failed inside/, "ตัวคำนวณหยุดทำงาน ปิดแล้วเปิด studio ใหม่"],
 ];
+// Which of the open builds this page shows: in the address, so a tab can be reloaded, bookmarked or put in its own window
+let TAB = new URLSearchParams(location.search).get("tab");
 async function call(name, args = {}) {
-  const r = await fetch("/api/" + name, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+  const r = await fetch(`/api/${name}${TAB ? "?tab=" + TAB : ""}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
   const v = await r.json().catch(() => ({ error: "โปรแกรมตอบกลับผิดรูปแบบ" }));
   if (!r.ok) throw Error(THAI.find(([en]) => en.test(v.error))?.[1] || v.error);
   return v;
@@ -54,7 +58,7 @@ function seg(id, value) {
 // Call before rebuilding what is in a box, and call the result after: the keyboard stays on the same control, or on what took its place
 function holdFocus(box) {
   const a = document.activeElement; if (a === box || !box.contains(a)) return () => {};
-  const seen = (e) => e.isConnected && e.offsetParent && !e.disabled && e.tabIndex >= 0, all = () => [...box.querySelectorAll("button,input,select,textarea,summary")].filter(seen), name = (e) => e.getAttribute("aria-label") || e.textContent;
+  const seen = (e) => e.isConnected && e.offsetParent && !e.disabled && e.tabIndex >= 0, all = () => [...box.querySelectorAll("a[href],button,input,select,textarea,summary")].filter(seen), name = (e) => e.getAttribute("aria-label") || e.textContent;
   const at = Math.max(0, all().indexOf(a)), was = name(a);
   return () => {
     if (seen(a)) return a.focus({ preventScroll: true });
@@ -420,10 +424,24 @@ function show(old) {
   if (first || !same) { first = false; const s = size(); view = { x: 0, y: 0, k: Math.min(s.cx * 2, s.h) / 30000 }; fit(); }
   draw();
 }
+// ---------- the builds open at once, each with an engine of its own
+let openTabs = [];
+const goTab = (id) => location.assign("/?tab=" + id);
+const newTab = (args) => run("กำลังเปิดแท็บ…", async () => { goTab((await call("open_tab", args)).id); });
+function showTabs({ tabs, closed }) {
+  openTabs = tabs; document.title = (tabs.find((t) => String(t.id) === TAB)?.name || "") + " · PoE2 Studio";
+  keep($("tabs"), () => $("tabs").replaceChildren(...tabs.map((t) => {
+    const now = String(t.id) === TAB, name = t.name || "แท็บใหม่", a = el("a", { href: "/?tab=" + t.id, title: name + (t.chats.length ? "\nแชทที่ทำงานในแท็บนี้: " + t.chats.join(", ") : "") + (t.awake ? "" : "\nหลับอยู่ ไม่ใช้แรมจนกว่าจะเปิด") }, t.chats.length ? el("i", { className: "dot on" }) : "", name);
+    if (now) a.setAttribute("aria-current", "page");
+    return el("span", { className: "tab" }, a, tabs.length > 1 ? el("button", { textContent: "✕", ariaLabel: "ปิดแท็บ " + name, onclick: () => run("กำลังปิดแท็บ…", async () => { await call("close_tab", { id: t.id }); if (now) return goTab(tabs.find((x) => x !== t).id); return `ปิด "${name}" แล้ว`; }) }) : "");
+  }), ...(tabs.length < 4 ? [el("button", { textContent: "+ แท็บ", title: "เปิดอีกบิลด์พร้อมกัน", onclick: () => newTab({}) }), el("button", { textContent: "คัดลอกเป็นแท็บใหม่", title: "ลองแก้ในสำเนา บิลด์นี้ไม่เปลี่ยน", onclick: () => newTab({ copy: true }) }),
+    closed ? el("button", { textContent: "↶ " + closed, title: "เปิดแท็บที่เพิ่งปิดกลับมา", onclick: () => newTab({ closed: true }) }) : ""] : [])));
+}
 async function follow() {
-  let rev = "";
+  let rev = "", pulse = "";
   for (;;) try {
-    const r = await fetch("/api/view?since=" + rev); if (!r.ok) throw 0; const v = await r.json(); if (v.rev === rev) continue;
+    const r = await fetch("/api/view?" + new URLSearchParams({ ...(TAB && { tab: TAB }), since: rev, pulse })); if (!r.ok) throw 0; const v = await r.json(); if (v.error) throw 0;
+    if (v.gone) return location.replace("/"); TAB ||= String(v.tab); pulse = v.pulse; showTabs(v); if (v.rev === rev) continue;
     const old = S, start = rev === ""; rev = v.rev; S = v.state; plan = v.plan; if (S.tree !== treeId) await loadTree(); show(old);
     if (start && !old && !S.points.used) openBuild();
   } catch { say("ติดต่อโปรแกรมไม่ได้ กำลังลองใหม่…", "bad"); rev = ""; await new Promise((r) => setTimeout(r, 2000)); }
@@ -1077,10 +1095,12 @@ $("itemText").oninput = () => {
 };
 
 // ---------- agents: Claude, Codex or any other program that speaks MCP
-const MCP = location.origin + "/mcp", TOOLS = { state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_gem: "ลองเจม", gem_upgrades: "ดูว่าอัปเจมไหนคุ้ม", summary: "สรุปทุกสกิลและทุกเซ็ต", config: "เงื่อนไขที่ใช้คิด", compare: "เทียบกับอีกบิลด์", attribute: "ตั้งโหนด attribute", try_item: "ลองไอเทม", timeless: "ดูโอกาสของ Timeless Jewel", spectrum: "เทียบ Grand Spectrum", equip_spectrum: "ใส่ Grand Spectrum", try_timeless: "ลอง Timeless Jewel", equip_timeless: "ใส่ Timeless Jewel", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", try_convert_tree: "ลองแปลง tree", convert_tree: "แปลง tree", uniques: "ค้นหา Unique", copy_flasks: "ดึงขวดและ Charm", edit_item: "แต่งไอเทม", item_options: "หา mod/rune", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
+const MCP = location.origin + "/mcp", TOOLS = { tabs: "ดูแท็บ", state: "อ่านบิลด์", load: "เปิดบิลด์", new: "สร้างบิลด์", find: "ค้นหาโหนด", try: "ลองโหนด", change: "ปรับโหนด", plan: "หาแผน passive", apply_plan: "ใช้แผน", main_skill: "เปลี่ยนสกิลหลัก", suggest_gems: "หาซัพพอร์ต", gem: "ปรับเจม", try_gem: "ลองเจม", gem_upgrades: "ดูว่าอัปเจมไหนคุ้ม", summary: "สรุปทุกสกิลและทุกเซ็ต", config: "เงื่อนไขที่ใช้คิด", compare: "เทียบกับอีกบิลด์", attribute: "ตั้งโหนด attribute", try_item: "ลองไอเทม", timeless: "ดูโอกาสของ Timeless Jewel", spectrum: "เทียบ Grand Spectrum", equip_spectrum: "ใส่ Grand Spectrum", try_timeless: "ลอง Timeless Jewel", equip_timeless: "ใส่ Timeless Jewel", equip_item: "ใส่ไอเทม", remove_item: "ถอดไอเทม", try_convert_tree: "ลองแปลง tree", convert_tree: "แปลง tree", uniques: "ค้นหา Unique", copy_flasks: "ดึงขวดและ Charm", edit_item: "แต่งไอเทม", item_options: "หา mod/rune", item_set: "จัดเซ็ตของ", weapon_set: "สลับอาวุธ", level: "ตั้งเลเวล", save: "เซฟ", undo: "ย้อนกลับ", export: "ขอโค้ด PoB" };
 const ago = (ms) => ms < 5e3 ? "เมื่อครู่" : ms < 6e4 ? `${Math.round(ms / 1e3)} วินาทีก่อน` : ms < 36e5 ? `${Math.round(ms / 6e4)} นาทีก่อน` : `${Math.round(ms / 36e5)} ชั่วโมงก่อน`;
 const copyRow = (text) => el("div", { className: "copy" }, el("code", { textContent: text }), el("button", { textContent: "คัดลอก", onclick: async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = "คัดลอกแล้ว"; } catch { b.textContent = "คัดลอกไม่ได้"; } setTimeout(() => b.textContent = "คัดลอก", 1500); } }));
 let aiT;
+// Two chats of one program have the same name: each is told by its tab, and moved to another here
+const chatTab = (c) => { const e = el("select", { ariaLabel: "แท็บของ " + c.name, onchange: () => call("move_chat", { session: c.session, tab: +e.value }).then(showAgents).catch((x) => say(x.message, "bad")) }, ...(openTabs.some((t) => t.id === c.tab) ? [] : [el("option", { value: "", textContent: "ยังไม่ได้เลือกแท็บ" })]), ...openTabs.map((t) => el("option", { value: t.id, textContent: t.name || "แท็บใหม่" }))); e.value = openTabs.some((t) => t.id === c.tab) ? c.tab : ""; return e; };
 async function showAgents() {
   clearTimeout(aiT);
   try {
@@ -1088,7 +1108,7 @@ async function showAgents() {
     $("aiDot").className = live.length ? "on" : ""; $("aiBtn").title = live.length ? "ใช้งานล่าสุด: " + live.map((c) => c.name).join(", ") : "ยังไม่มี AI ใช้งานใน 10 นาทีนี้";
     if ($("ai").open) {
       $("aiEdits").checked = v.edits;
-      $("aiState").replaceChildren(...(v.clients.length ? v.clients.map((c) => el("div", { className: "line" }, el("span", {}, el("i", { className: v.now - c.at < 6e5 ? "dot on" : "dot" }), c.name), el("small", { textContent: "ใช้งานล่าสุด " + ago(v.now - c.at) }))) : [el("p", { textContent: "ยังไม่มีโปรแกรมไหนต่อเข้ามาตั้งแต่เปิด studio" })]));
+      $("aiState").replaceChildren(...(v.clients.length ? v.clients.map((c) => el("div", { className: "line" }, el("span", {}, el("i", { className: v.now - c.at < 6e5 ? "dot on" : "dot" }), c.name), el("small", { textContent: "ใช้งานล่าสุด " + ago(v.now - c.at) }), openTabs.length > 1 ? chatTab(c) : "")) : [el("p", { textContent: "ยังไม่มีโปรแกรมไหนต่อเข้ามาตั้งแต่เปิด studio" })]));
       $("aiLog").replaceChildren(...(v.calls.length ? v.calls.map((c) => { const n = c.tool.replace("studio_", ""); return el("div", { className: "line" }, el("span", { className: c.error ? "down" : "", textContent: `${TOOLS[n] || n}${c.error ? " ไม่สำเร็จ: " + c.error : ""}` }), el("small", { textContent: `${c.client} · ${ago(v.now - c.at)}` })); }) : [el("p", { textContent: "ยังไม่มี" })]));
     }
   } catch { $("aiDot").className = ""; }
@@ -1110,8 +1130,8 @@ $("aiEdits").onchange = async () => { const e = $("aiEdits"); try { await call("
 showAgents();
 
 // ---------- tabs and saving
-seg("tab", "tree");
-function showTab() { const v = $("tab").value; $("side").classList.toggle("gear", v === "items"); for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== v || (s.id === "plan" && !plan); if (v === "gems" && !skillNames) { skillNames = true; call("gem_names").then((l) => $("skills").append(...l.map((n) => el("option", { value: n })))).catch(() => skillNames = false); } }
+seg("tab", sessionStorage.getItem("side") || "tree"); // stays when another build is opened
+function showTab() { const v = $("tab").value; sessionStorage.setItem("side", v); $("side").classList.toggle("gear", v === "items"); for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== v || (s.id === "plan" && !plan); if (v === "gems" && !skillNames) { skillNames = true; call("gem_names").then((l) => $("skills").append(...l.map((n) => el("option", { value: n })))).catch(() => skillNames = false); } }
 for (const b of $("tab").children) b.addEventListener("click", showTab);
 $("save").onclick = () => { const worn = (slot) => S.items.find((i) => i.slot === slot && i.name); $("saveCard").replaceChildren(buildCard({ ...S, ascendancy: S.ascendancy === "None" ? "" : S.ascendancy, skill: S.skills[S.main_skill - 1], armour: worn("Body Armour"), weapon: worn("Weapon 1") })); $("saveName").value = S.name; $("saveBox").showModal(); $("saveName").select(); };
 $("saveForm").onsubmit = (e) => { e.preventDefault(); $("saveBox").close(); run("กำลังเซฟ…", async () => `เซฟเป็น ${(await call("save", { name: $("saveName").value })).saved} แล้ว`); };
