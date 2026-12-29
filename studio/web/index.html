@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PoE2 Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head><body>
+<title>PoE2 Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head><body class="loading">
 <main><canvas id="c" tabindex="0" role="application" aria-label="ผัง passive ใช้ปุ่มลูกศรเลือกโหนด แล้วกด Enter เพื่ออัปหรือถอด"></canvas>
 <form id="find" class="glass" role="search"><input id="q" type="search" placeholder="ค้นหาโหนด เช่น attack speed" aria-label="ค้นหาโหนด" autocomplete="off"><output id="count"></output><kbd>/</kbd></form>
 <div id="tip" class="glass" hidden></div><div id="setsBox" class="glass"><div id="sets" role="group" aria-label="เน้นแต้มของเซ็ตอาวุธ"></div><small id="setsNote" hidden></small></div><p id="heard" role="status"></p></main>
@@ -13,7 +13,7 @@
 </header>
 
 <nav id="tools" aria-label="เครื่องมือ" class="glass">
-  <button id="undo" title="ย้อนกลับ (Ctrl+Z)">ย้อนกลับ</button><button id="fit" title="ดูโหนดที่มี (F)">ทั้งบิลด์</button><button id="asc">Ascendancy</button><button id="save">เซฟ</button><button id="copy">คัดลอกโค้ด PoB</button><button id="reportsBtn">รายงาน</button>
+  <button id="undo" title="ย้อนกลับ (Ctrl+Z)">ย้อนกลับ</button><button id="fit" title="ดูโหนดที่มี (F)">ทั้งบิลด์</button><button id="asc">Ascendancy</button><button id="save">เซฟ</button><button id="copy">คัดลอกโค้ด PoB</button><button id="versusBtn">เทียบบิลด์</button><button id="reportsBtn">รายงาน</button>
 </nav>
 
 <aside id="side" class="glass" aria-label="ตัวเลขและการปรับบิลด์">
@@ -49,6 +49,7 @@
 
 <canvas id="mini" class="glass" width="340" height="340" aria-hidden="true"></canvas>
 <div id="msg" class="glass" role="status" hidden></div>
+<p id="loading" class="glass" role="status"><i></i>กำลังเปิดบิลด์…</p>
 
 <dialog id="open"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form>
   <h2>เปิดบิลด์</h2>
@@ -73,6 +74,12 @@
 <dialog id="convert"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="convTitle"></h2>
   <p>บิลด์นี้ใช้ผัง passive ของแพตช์เก่า โหนดบางตัวถูกย้าย แก้ หรือลบไปแล้ว ตัวเลขที่เห็นจึงอาจไม่ตรงกับเกมตอนนี้ การแปลงจะย้ายโหนดเดิมไปผังล่าสุดให้มากที่สุด</p>
   <div id="convBody" aria-live="polite"></div><button id="convGo" class="main">แปลงบิลด์</button></dialog>
+<dialog id="versus"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>เทียบบิลด์</h2>
+  <p>เลือกได้ถึง 8 บิลด์ มาเทียบกับบิลด์ที่เปิดอยู่ บิลด์ที่เปิดอยู่ไม่เปลี่ยน</p>
+  <input id="vsQ" type="search" placeholder="ค้นหาชื่อ อาชีพ หรือสกิล" aria-label="ค้นหาบิลด์ที่จะเทียบ" autocomplete="off"><div id="vsPick" role="group" aria-label="บิลด์ที่จะเทียบ"></div>
+  <details id="vsPaste"><summary>วางโค้ด PoB ของคนอื่น</summary><div class="pair"><input id="vsName" maxlength="80" placeholder="ชื่อที่จะแสดง" aria-label="ชื่อที่จะแสดง"><button id="vsAdd">เพิ่ม</button></div><textarea id="vsCode" aria-label="โค้ด PoB ที่จะเทียบ" placeholder="วางโค้ด PoB"></textarea></details>
+  <div class="seg small" id="vsConfig" role="radiogroup" aria-label="คิดด้วยเงื่อนไขไหน"><button data-v="same">Config เดียวกันหมด</button><button data-v="enemy">ศัตรูเหมือนกัน</button><button data-v="own">Config ของใครของมัน</button></div>
+  <button id="vsGo" class="main"></button><p id="vsNote" role="status" hidden></p><div id="vsTable"></div></dialog>
 <dialog id="reports"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2>รายงาน</h2><p>ผลวิเคราะห์ที่ AI ทำไว้ เปิดดูในแท็บใหม่</p><div id="reportList"></div></dialog>
 <dialog id="craft"><form method="dialog"><button class="x" aria-label="ปิด">✕</button></form><h2 id="craftTitle" tabindex="-1"></h2>
   <div id="bench"><div id="craftCard"></div><div id="craftRows"></div></div>

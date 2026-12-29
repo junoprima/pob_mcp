@@ -788,3 +788,48 @@ nหลับอยู่ ไม่ใช้แรมจนกว่าจะเ
 ใช้รางวัลที่ติ๊กไว้	Use the ticked rewards
 รางวัลเควสต์ยังเหมือนเดิม	The quest rewards are the same as before
 ปรับรางวัลเควสต์แล้ว · Life 	Quest rewards changed · Life 
+เทียบบิลด์	Compare builds
+เลือกได้ถึง 8 บิลด์ มาเทียบกับบิลด์ที่เปิดอยู่ บิลด์ที่เปิดอยู่ไม่เปลี่ยน	Pick up to 8 builds to put beside the open one. The open build does not change
+ค้นหาชื่อ อาชีพ หรือสกิล	Search by name, class or skill
+ค้นหาบิลด์ที่จะเทียบ	Search builds to compare
+บิลด์ที่จะเทียบ	Builds to compare
+วางโค้ด PoB ของคนอื่น	Paste someone else's PoB code
+ชื่อที่จะแสดง	Name to show
+โค้ด PoB ที่จะเทียบ	PoB code to compare
+คิดด้วยเงื่อนไขไหน	Which assumptions to use
+Config เดียวกันหมด	Same config for all
+ศัตรูเหมือนกัน	Same enemy
+Config ของใครของมัน	Each its own config
+DPS สกิลหลัก	Main skill DPS
+DPS แรงสุด	Best DPS
+ยังไม่มีบิลด์ให้เลือก วางโค้ด PoB ด้านล่างได้	No builds to pick yet. You can paste a PoB code below
+เทียบ 	Compare 
+ บิลด์กับที่เปิดอยู่	 with the open build
+เลือกบิลด์ที่จะเทียบก่อน	Pick builds to compare first
+เปิดอยู่ในอีกแท็บ	Open in another tab
+นี่เป็นลิงก์ ให้เปิดลิงก์แล้วคัดลอกโค้ด PoB มาวางแทน	This is a link. Open it, copy the PoB code there and paste that
+เทียบได้ครั้งละ 	You can compare 
+ บิลด์ เอาบางบิลด์ออกก่อน	 builds at a time. Untick one first
+โค้ดที่วาง 	Pasted code 
+โค้ดที่วาง	Pasted code
+กำลังคำนวณ 	Computing: 
+ บิลด์ บิลด์ละราว 3 วินาที…	 to go, about 3 seconds each…
+เปิดในแท็บใหม่	Open in a new tab
+ยังไม่ได้นับรางวัลเควสต์	Quest rewards not counted
+แต้มเกินเลเวล 	Points over the level: 
+ปรับ Config 	Config options changed: 
+ตารางเทียบบิลด์	Build comparison table
+บิลด์	Build
+ทุกบิลด์คิดด้วย Config ของบิลด์ที่เปิดอยู่ ถ้าติ๊ก Rage หรือ Charge ไว้ บิลด์อื่นจะได้นับด้วย ทั้งที่อาจทำไม่ได้จริง	Every build uses the open build's config. If Rage or charges are ticked there, the others get them too, even if they cannot really have them.
+ศัตรูเหมือนกันทุกบิลด์ ส่วนบัฟและเงื่อนไขของตัวละครใช้ของแต่ละบิลด์	The enemy is the same for all. Buffs and character conditions are those of each build.
+แต่ละบิลด์ใช้ Config ของตัวเอง ตัวเลขจึงอาจเทียบกันตรงๆ ไม่ได้	Each build uses its own config, so the numbers may not compare directly.
+ สีทองคือค่าสูงสุดของช่องนั้น	 Gold marks the highest value in a column
+Bonded สีจางยังไม่ทำงาน ต้องเป็น Shaman ที่อัป Wisdom of the Maji หรือใส่ Fox Idol ในเสื้อ ซึ่งเปิดให้เฉพาะ Idol ชิ้นอื่น	The faded Bonded lines do nothing yet: they need a Shaman with Wisdom of the Maji, or a Fox Idol in the body armour, which wakes the other idols only
+Bonded ของรูนยังไม่ทำงาน เพราะ Fox Idol เปิดให้เฉพาะ Idol	Bonded lines of runes do nothing: Fox Idol wakes idols only
+Bonded ของ Fox Idol เองไม่ทำงาน เพราะเปิดให้เฉพาะ Idol ชิ้นอื่น	Fox Idol's own Bonded line does nothing: it wakes the other idols only
+คิดแบบใส่รูนครบ (	Computed with every socket filled (
+) และได้ mod ที่ดีที่สุดกับบิลด์นี้: 	) and the mods that suit this build best: 
+ ใส่แล้วกด 	. Put it on, then use 
+ เพื่อเลือก mod และรูนให้ตรงกับของจริง	 to choose the mods and runes of the real one
+เลือก mod ของชิ้นนี้	Choose this item's mods
+mod ที่ 	mod 

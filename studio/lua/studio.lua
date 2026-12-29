@@ -1964,6 +1964,8 @@ local function describeItem(s)
 	out.sockets, out.runes, out.jewels, out.enchants = (item.itemSocketCount or 0) > 0 and item.itemSocketCount or nil, array({}), array({}), array({})
 	for i = 1, item.itemSocketCount or 0 do local r = item.runes and item.runes[i]; if r and r ~= "None" then table.insert(out.runes, r) end end
 	for _, l in ipairs(item.enchantModLines or {}) do table.insert(out.enchants, clean(l.line)) end
+	out.bonded = M.describe.bonded(item)
+	if #out.bonded == 0 then out.bonded = nil end
 	if not s.nodeId then
 		for i = 1, 6 do
 			local socket = build.itemsTab.slots[s.slotName .. " Jewel Socket " .. i]
@@ -2272,7 +2274,7 @@ function M.item_tip(a)
 		slot = squire.slot(a.slot) or build.itemsTab.slots[a.slot]
 		item = slot and build.itemsTab.items[slot.selItemId or 0] or fail("There is no item in " .. tostring(a.slot))
 	end
-	local res = { lines = tooltipLines(item, slot), rarity = item.rarity }
+	local res = { lines = tooltipLines(item, slot), rarity = item.rarity, bonded = M.describe.bonded(item) }
 	local held = slot and (slot.slotName:find("^Weapon %d Swap") and 2 or slot.slotName:find("^Weapon %d Set 3") and 3 or slot.slotName:find("^Weapon") and 1)
 	if held and held ~= build.calcsTab.mainEnv.weaponSet then res.other_set = held
 	elseif slot then
@@ -2311,10 +2313,15 @@ function M.uniques(a)
 		local words = { key or u.baseName, clean(table.concat(itemLines(u), "\n")) }
 		for _, g in ipairs(grants or {}) do words[#words + 1] = g.text end
 		if not table.concat(words, "\n"):lower():find(q, 1, true) then return end
+		local assumes
+		if key then
+			local filled, how = M.describe.filled(u, slot, a.goal, calc)
+			if filled then u, assumes, text = filled, how, filled:BuildRaw() end
+		end
 		local fine, out = pcall(calc, { repSlotName = slot.slotName, repItem = u })
 		if not fine then return end
 		local p = pick(out)
-		rows[#rows + 1] = { unique = key, text = text, name = clean(u.title or u.name), base = u.baseName, type = u.type, level = u.requirements and u.requirements.level or 0, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base), runs_out = M.describe.runs_out(p, base), grants = grants, already = grants and worn[id:lower()] or nil }
+		rows[#rows + 1] = { unique = key, text = text, name = clean(u.title or u.name), base = u.baseName, type = u.type, level = u.requirements and u.requirements.level or 0, dps = p.CombinedDPS or 0, ehp = p.TotalEHP or 0, worse = broken(p, base), runs_out = M.describe.runs_out(p, base), grants = grants, already = grants and worn[id:lower()] or nil, assumes = assumes }
 	end
 	for key, u in pairs(uniqueList()) do if not u.unreleased then row(key, u) end end
 	-- A plain charm is worth as much here as a unique one
@@ -2446,7 +2453,7 @@ end
 local function describeDraft(item, slot)
 	local res = { text = item:BuildRaw(), name = clean(item.title or item.name), base = item.baseName, type = item.type, rarity = item.rarity, lines = tooltipLines(item, slot), crafted = item.crafted or false,
 		quality = item.base.quality and item.quality or nil, level = item.requirements and item.requirements.level or 0, sockets = item.itemSocketCount or 0, max_sockets = maxSockets(item), runes = array({}), corrupted = item.corrupted or false,
-		corruptions = array({}), can_corrupt = next(corruptions(item)) ~= nil, prefixes = array({}), suffixes = array({}), rolls = array({}), mods = array({}) }
+		corruptions = array({}), can_corrupt = next(corruptions(item)) ~= nil, prefixes = array({}), suffixes = array({}), rolls = array({}), mods = array({}), bonded = M.describe.bonded(item), choices = M.describe.choices(item), choices_repeat = item.allowDuplicateVariants or nil }
 	for i = 1, res.sockets do
 		local n, text = item.runes[i] or NONE, nil
 		for _, r in ipairs(n ~= NONE and build.itemsTab:GetValidRunesForItem(item) or {}) do if r.name == n then text = clean(table.concat(r.lines, " / ")) end end
@@ -2478,6 +2485,7 @@ function M.edit_item(a)
 	local item, unknown = draftItem(a)
 	local slot = a.slot and slotNamed(a.slot) or nil
 	if slot and not build.itemsTab:IsItemValidForSlot(item, slot.slotName) then fail("This item does not fit " .. slot.slotName) end
+	if a.choices then M.describe.choose(item, a.choices) end
 	if a.quality then
 		if not item.base.quality then fail("This item has no quality") end
 		item.quality = math.max(0, math.min(100, a.quality)); item:BuildAndParseRaw()
@@ -2649,7 +2657,8 @@ function M.item_bases(a)
 	return out
 end
 function M.level(a)
-	return change(function() build.characterLevel = math.max(1, math.min(100, math.floor(tonumber(a.level) or 1))); build.characterLevelAutoMode = false end)
+	-- The enemy's level comes with it, as in PoB's window
+	return change(function() build.characterLevel = math.max(1, math.min(100, math.floor(tonumber(a.level) or 1))); build.characterLevelAutoMode = false; build.configTab:BuildModList() end)
 end
 
 -- ---------- config: what the numbers assume about the character and the enemy
@@ -2879,6 +2888,53 @@ function M.compare(a)
 	end
 	r.same = #r.refund + #r.take + #r.attributes + #r.gems + #r.items + #r.stats + #r.config == 0
 	return r
+end
+
+-- ---------- several builds side by side
+-- "same": every option of the open build's config; "enemy": only what is said of the enemy; "own": each keeps its own.
+-- Custom mods and quest rewards belong to a build, not to the assumptions
+local function shared(id, kind)
+	if kind == "own" or id == "customMods" or id:find("^quest") then return false end
+	return kind == "same" or id:lower():find("enemy", 1, true) ~= nil or id == "resistancePenalty"
+end
+local function valuesOf() local t = {}; for _, o in ipairs(describeConfig()) do t[o.id] = o end return t end
+function M.line_up(a)
+	need()
+	local kind, now, mine = a.config or "same", snapshot(), { input = {}, level = build.configTab.enemyLevel }
+	for id, v in pairs(build.configTab.input) do mine.input[id] = v end
+	local function row(b, changed)
+		local sum, best = M.summary(), nil
+		for _, k in ipairs(sum.skills) do if (k.stats.CombinedDPS or 0) > 0 and (not best or k.stats.CombinedDPS > best.dps) then best = { skill = k.skill, weapon_set = k.weapon_set, dps = k.stats.CombinedDPS } end end
+		return { name = b.name or "build", class = build.spec.curClassName, ascendancy = build.spec.curAscendClassName, level = build.characterLevel, tree = build.spec.treeVersion, main_skill = label(build.mainSocketGroup),
+			stats = pick(build.calcsTab.mainOutput), best = best, points = points(), quest_rewards = M.describe.quest_rewards(), enemy_level = build.configTab.enemyLevel, config_changed = changed }
+	end
+	local out = array({ row({ name = name }, array({})) })
+	out[1].open = true
+	for _, b in ipairs(a.builds) do
+		local ok, r = pcall(function()
+			if b.error then fail(b.error) end
+			local xml = readCode(b)
+			open({ xml = xml, name = b.name or "build" })
+			local changed = array({})
+			if kind ~= "own" then
+				local tab, was = build.configTab, valuesOf()
+				for id in pairs(tab.input) do if shared(id, kind) then tab.input[id] = nil end end
+				for id, v in pairs(mine.input) do if shared(id, kind) then tab.input[id] = v end end
+				-- Left open, PoB takes it from the level of each character
+				tab.input.enemyLevel = mine.level
+				tab:UpdateControls(); tab:BuildModList(); recalc()
+				local used = valuesOf()
+				for _, id in ipairs(keys(was, used)) do
+					local x, y = was[id], used[id]
+					if id ~= "enemyLevel" and (x and x.value) ~= (y and y.value) then changed[#changed + 1] = { id = id, label = (x or y).label, own = x and x.value, used = y and y.value } end
+				end
+			end
+			return row(b, changed)
+		end)
+		out[#out + 1] = ok and r or { name = b.name or "build", error = (tostring(r):gsub("^[^\n]-:%d+: ", "")) }
+	end
+	open(now)
+	return { config = kind, builds = out, note = "DPS is that of each build's main skill; best is its strongest skill with any weapon set. With config same, an option the open build ticks (Rage, charges, Onslaught) counts for the others too, whether or not they can bring it about" }
 end
 
 -- Flasks and charms of another build into this one's empty slots
@@ -3264,6 +3320,112 @@ end
 
 -- There are no unique Prospero's Coins: the best pairs of prefix and suffix instead. Each mod is tried alone first, then
 -- the strongest with each other; with a query, the mods it names with the strongest of the other kind
+-- "Bonded:" lines of runes and idols, in the order PoB shows them: which work now, and why the others do not
+function M.describe.bonded(item)
+	local out, env = array({}), build.calcsTab.mainEnv
+	local all = env and env.modDB:Flag(nil, "CanUseBonded") or false
+	for _, l in ipairs(item.runeModLines or {}) do
+		if l.line:find("^Bonded:") then
+			local idols = item.socketedIdolsUseBondedModifiers
+			local on = l.bonded and (all or idols and l.augmentType == "Idol" and not l.fromIdolUnlockSource) or false
+			out[#out + 1] = { text = clean(l.line), active = on, counted = on and l.modList and #l.modList > 0 and not l.extra or nil,
+				why = not on and (not idols and "locked" or l.augmentType == "Idol" and "own_idol" or "rune") or nil }
+		end
+	end
+	return out
+end
+-- Uniques that drop with some mods of a pool (Morior Invictus): one place for each, with what it can hold today.
+-- PoB keeps old versions of the item in the same lists; they are no choice
+local function choicePlaces(item)
+	local out = {}
+	if not item.variantList then return out end
+	local function old(id) local n = item.variantList[id] or "" return n == "Current" or n:find("^Pre ") ~= nil or n:find("%(Pre ") ~= nil end
+	local function place(id, ids, set)
+		local p = { id = id, options = array({}), set = set }
+		for _, v in ipairs(ids) do
+			local text = {}
+			for _, l in ipairs(item.explicitModLines) do
+				if l.variantList and l.variantList[v] and l.line ~= "" and (not l.versionList or l.versionList[item.selectedVersion]) then text[#text + 1] = clean(l.line) end
+			end
+			if not old(v) or v == id then p.options[#p.options + 1] = { id = v, text = #text > 0 and table.concat(text, " / ") or clean(item.variantList[v]) } end
+		end
+		if #p.options > 1 then out[#out + 1] = p end
+	end
+	if item:HasVariantGroups() then
+		for g in pairsSortByKey(item.variantGroups) do place(item.variantGroupSelections[g], item:GetVariantGroupOptions(g, false), function(it, v) it.variantGroupSelections[g] = v end) end
+		return out
+	end
+	local ids = {}
+	for i in ipairs(item.variantList) do ids[i] = i end
+	for i = 0, 5 do
+		local n = i == 0 and "" or "Alt" .. (i == 1 and "" or i)
+		if (i == 0 or item["has" .. n:gsub("Alt", "AltVariant")]) then
+			local field = i == 0 and "variant" or "variantAlt" .. (i == 1 and "" or i)
+			local id = item[field]
+			local name = id and item.variantList[id] or ""
+			-- The place that holds the version of the item
+			if id and name ~= "Current" and not name:find("^Pre ") then place(id, ids, function(it, v) it[field] = v end) end
+		end
+	end
+	return out
+end
+function M.describe.choices(item)
+	local out = array({})
+	for i, p in ipairs(choicePlaces(item)) do out[i] = { id = p.id, options = p.options } end
+	return out
+end
+function M.describe.choose(item, ids)
+	local places, used = choicePlaces(item), {}
+	if #ids ~= #places then fail("This item has " .. #places .. " mods to choose") end
+	for i, p in ipairs(places) do
+		local fine = false
+		for _, o in ipairs(p.options) do fine = fine or o.id == ids[i] end
+		if not fine then fail("There is no choice " .. tostring(ids[i]) .. " in place " .. i) end
+		if used[ids[i]] and not item.allowDuplicateVariants then fail("A mod can be chosen only once") end
+		used[ids[i]] = true
+	end
+	for i, p in ipairs(places) do p.set(item, ids[i]) end
+	item:BuildAndParseRaw()
+end
+-- A unique whose mods count the filled sockets is nothing with empty ones: the runes worn in the slot now go in, then
+-- plain ones, with the mods of its pool that do most for this build, taken one after the other
+function M.describe.filled(unique, slot, goal, calc)
+	local per = false
+	for _, l in ipairs(unique.explicitModLines) do per = per or l.line:lower():find("per socket filled", 1, true) ~= nil end
+	if not per then return end
+	local item, on, known, used = copyOf(unique), build.itemsTab.items[slot.selItemId or 0], {}, {}
+	for _, r in ipairs(build.itemsTab:GetValidRunesForItem(item)) do known[r.name] = r end
+	local want = {}
+	for i = 1, on and on.itemSocketCount or 0 do if on.runes[i] and on.runes[i] ~= NONE then want[#want + 1] = on.runes[i] end end
+	for i = 1, item.itemSocketCount or 0 do want[#want + 1] = "Greater Iron Rune" end
+	local runes = array({})
+	for _, n in ipairs(want) do
+		if #runes < (item.itemSocketCount or 0) and known[n] and not (known[n].limit and (used[n] or 0) >= known[n].limit) then runes[#runes + 1], used[n] = n, (used[n] or 0) + 1 end
+	end
+	for i, n in ipairs(runes) do item.runes[i] = n end
+	item:UpdateRunes(); item:BuildAndParseRaw()
+	local first, second = "CombinedDPS", "TotalEHP"
+	if goal == "ehp" then first, second = second, first end
+	local places, taken, mods = choicePlaces(item), {}, array({})
+	for k, p in ipairs(places) do
+		local best
+		for _, o in ipairs(p.options) do
+			if not taken[o.id] then
+				local it = copyOf(item)
+				-- The places still open hold the same mod, which counts once
+				for j = k, #places do places[j].set(it, o.id) end
+				it:BuildAndParseRaw()
+				local v = pick(calc({ repSlotName = slot.slotName, repItem = it }))
+				local x, y = v[first] or 0, v[second] or 0
+				if not best or x > best.x or x == best.x and y > best.y then best = { x = x, y = y, id = o.id, text = o.text } end
+			end
+		end
+		taken[best.id], mods[k] = true, best.text
+		p.set(item, best.id)
+	end
+	item:BuildAndParseRaw()
+	return item, { runes = runes, mods = mods }
+end
 function M.describe.coins(slot, a)
 	local calc, base, blank = build.calcsTab:GetMiscCalculator(), pick(build.calcsTab.mainOutput), newItem({ base = "Prospero's Coin" })
 	local q, alone, rows, seen = (a.query or ""):lower(), { Prefix = {}, Suffix = {} }, array({}), {}

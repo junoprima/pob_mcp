@@ -134,6 +134,12 @@ impl App {
                 });
                 Ok(plan)
             }
+            // Where each build comes from is told by one key; one that cannot be read says so in its row
+            "line_up" => {
+                let asked = args["builds"].as_array().filter(|b| (1..=8).contains(&b.len())).ok_or("builds is a list of 1 to 8 builds")?;
+                let builds = asked.iter().map(|b| self.source(b)).collect::<Result<Vec<_>, _>>()?;
+                engine.call(name, json!({"builds": builds, "config": args["config"]})).await
+            }
             "clear_plan" => {
                 tab.view.send_modify(|v| {
                     v.rev += 1;
@@ -194,6 +200,26 @@ impl App {
             }
             _ => Err(format!("Unknown function {name}")),
         }
+    }
+
+    fn source(&self, b: &Value) -> Result<Value, String> {
+        let text = |k: &str| b[k].as_str();
+        let (name, xml) = if let Some(name) = text("saved") {
+            (name.to_owned(), self.store.read(name))
+        } else if let Some(name) = text("pob") {
+            (name.rsplit('/').next().unwrap_or(name).to_owned(), self.store.read_theirs(name))
+        } else if let Some(id) = b["tab"].as_u64() {
+            let kept = if self.tabs.get(Some(id)).is_some() { self.store.session(id) } else { Value::Null };
+            (kept["name"].as_str().map_or(format!("Tab {id}"), str::to_owned), kept["xml"].as_str().map(str::to_owned).ok_or(format!("There is no build in tab {id}")))
+        } else if text("code").is_some() || text("xml").is_some() {
+            return Ok(b.clone());
+        } else {
+            return Err("Each build is one of saved, pob, tab, code or xml".into());
+        };
+        Ok(match xml {
+            Ok(xml) => json!({"name": name, "xml": xml}),
+            Err(error) => json!({"name": name, "error": error}),
+        })
     }
 
     async fn change(&self, tab: &Tab, name: &str, args: Value) -> Result<Value, String> {
