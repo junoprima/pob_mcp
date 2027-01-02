@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "studio"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "axum",
  "bcdec_rs",
