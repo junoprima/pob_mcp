@@ -379,6 +379,20 @@ do
 		return load(self, xml, ...)
 	end
 end
+-- PoB leaves out of a saved config what equals its default of the moment, and that moves with the boss chosen: a 0 the player
+-- set would be gone after every load. Only what a new config set holds by itself may be left out
+do
+	local class = common.classes.ConfigTab
+	local save = class.Save
+	function class:Save(xml)
+		local fresh = self:CreateConfigSet(-1).input
+		self.configSets[-1] = nil
+		self.GetDefaultState = function(_, id) return fresh[id] end
+		local ok, err = pcall(save, self, xml)
+		self.GetDefaultState = nil
+		if not ok then error(err, 0) end
+	end
+end
 local function recalc() build.buildFlag = true; runCallback("OnFrame") end
 local function need() if not name then fail("No build is open. Load or create one first.") end freshRadius(build.calcsTab.calcs) end
 -- What the skill takes from Mana, Life and energy shield in a second of steady use, and what comes back: regeneration and
@@ -559,9 +573,10 @@ local function tagItems()
 end
 local function open(s)
 	loadBuildFromXML(s.xml, s.name)
-	if not build.spec or launch.promptMsg then
+	-- On a passive tree it does not know PoB goes back to its list of builds, with a popup and no error
+	if not build.spec or launch.promptMsg or main.mode ~= "BUILD" then
 		-- PoB keeps the half-made passive tree of this build, and the next one trips over it
-		launch.promptMsg, build.treeTab = nil, nil
+		launch.promptMsg, build.treeTab, main.popups = nil, nil, {}
 		fail("PoB could not load this build")
 	end
 	name = s.name
@@ -2898,6 +2913,26 @@ local function shared(id, kind)
 	return kind == "same" or id:lower():find("enemy", 1, true) ~= nil or id == "resistancePenalty"
 end
 local function valuesOf() local t = {}; for _, o in ipairs(describeConfig()) do t[o.id] = o end return t end
+-- PoB makes a Ranger of a build whose passive tree is missing or names no class. Gives what <Build> says of the character
+local function identity(xml)
+	local root, says, specs, active = (common.xml.ParseXML(xml) or {})[1], {}, {}, 1
+	if not root then return says end -- not XML: PoB will say so
+	for _, node in ipairs(root) do
+		if node.elem == "Build" then says = node.attrib
+		elseif node.elem == "Spec" then specs, active = { node }, 1
+		elseif node.elem == "Tree" then
+			specs, active = {}, tonumber(node.attrib.activeSpec) or 1
+			for _, e in ipairs(node) do if e.elem == "Spec" then specs[#specs + 1] = e end end
+		end
+	end
+	local spec = specs[active]
+	if not spec then fail(#specs == 0 and "This build has no passive tree, so its class is not known" or "This build uses passive tree " .. active .. " and has " .. #specs) end
+	if spec.attrib.treeVersion and not treeVersions[spec.attrib.treeVersion] then fail("PoB does not know the passive tree of this build, " .. spec.attrib.treeVersion) end
+	local link = false
+	for _, e in ipairs(spec) do link = link or e.elem == "URL" end
+	if not link and not spec.attrib.nodes or spec.attrib.nodes and not spec.attrib.classId and not spec.attrib.classInternalId then fail("The passive tree of this build does not name its class") end
+	return says
+end
 function M.line_up(a)
 	need()
 	local kind, now, mine = a.config or "same", snapshot(), { input = {}, level = build.configTab.enemyLevel }
@@ -2911,10 +2946,19 @@ function M.line_up(a)
 	local out = array({ row({ name = name }, array({})) })
 	out[1].open = true
 	for _, b in ipairs(a.builds) do
+		local step = "unreadable"
 		local ok, r = pcall(function()
 			if b.error then fail(b.error) end
 			local xml = readCode(b)
+			step = "identity_missing"
+			local says = identity(xml)
+			step = "not_loaded"
 			open({ xml = xml, name = b.name or "build" })
+			step = "identity_mismatch"
+			for k, v in pairs({ className = build.spec.curClassName, ascendClassName = build.spec.curAscendClassName }) do
+				if says[k] and says[k] ~= v then fail("This build says " .. says[k] .. " and its passive tree is " .. v) end
+			end
+			step = "failed"
 			local changed = array({})
 			if kind ~= "own" then
 				local tab, was = build.configTab, valuesOf()
@@ -2931,7 +2975,7 @@ function M.line_up(a)
 			end
 			return row(b, changed)
 		end)
-		out[#out + 1] = ok and r or { name = b.name or "build", error = (tostring(r):gsub("^[^\n]-:%d+: ", "")) }
+		out[#out + 1] = ok and r or { name = b.name or "build", error = (tostring(r):gsub("^[^\n]-:%d+: ", "")), error_code = step }
 	end
 	open(now)
 	return { config = kind, builds = out, note = "DPS is that of each build's main skill; best is its strongest skill with any weapon set. With config same, an option the open build ticks (Rage, charges, Onslaught) counts for the others too, whether or not they can bring it about" }
